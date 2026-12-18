@@ -24,10 +24,7 @@ def _default_lib_dir() -> str:
     if os.environ.get("LHMDIR"):
         return os.environ["LHMDIR"]
     server_dir = Path(__file__).resolve().parent.parent
-    vendor_dir = server_dir / "vendor"
-    if (vendor_dir / "LibreHardwareMonitorLib.dll").exists():
-        return str(vendor_dir)
-    return str(server_dir)
+    return str(server_dir / "vendor" / "lhm-0.9.6")
 
 
 # -- pythonnet + LibreHardwareMonitorLib in-process reading --
@@ -79,13 +76,18 @@ class LhmLibAdapter:
         computer.IsCpuEnabled = True
         computer.IsGpuEnabled = True
         computer.IsMemoryEnabled = True
-        computer.Open()
+        try:
+            computer.Open()
+        except Exception:
+            computer.Close()
+            raise
         self._computer = computer
 
     def close(self) -> None:
-        if self._computer is not None:
+        computer, self._computer = self._computer, None
+        if computer is not None:
             try:
-                self._computer.Close()
+                computer.Close()
             except Exception:
                 pass
 

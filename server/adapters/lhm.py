@@ -15,7 +15,7 @@ _NUMBER = re.compile(r"[-+]?\d+(?:[.,]\d+)?")
 
 def _num(value) -> float | None:
     """Accept numeric values or localized strings like '11,8 %' / '4729,8 MHz'."""
-    if isinstance(value, (int, float)):
+    if isinstance(value, (int, float)) and math.isfinite(value):
         return float(value)
     if isinstance(value, str):
         match = _NUMBER.search(value)
@@ -107,7 +107,7 @@ def _clock_max(sensors: list[dict]) -> float | None:
         if _sensor_type(sensor) != "Clock":
             continue
         text = str(sensor.get("Text", "")).lower()
-        if "p-core" in text or "e-core" in text or "core #" in text:
+        if "effective" not in text and ("p-core" in text or "e-core" in text or "core #" in text):
             value = _num(sensor.get("Value"))
             if value is not None and math.isfinite(value) and value > 0:
                 values.append(value)

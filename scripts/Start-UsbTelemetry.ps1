@@ -15,6 +15,7 @@ param(
     [int]$AdbPort = 5037,
     [string[]]$AdbSerial = @(),
     [string]$Token,
+    [string]$FpsProcess,
     [string]$Python,
     [string]$LhmUrl = 'http://127.0.0.1:8085/data.json',
     [switch]$SkipRuntimeDownload
@@ -41,9 +42,15 @@ if (-not $Python) {
         Write-Host 'Creating server\.venv and installing telemetry dependencies (first run only)...'
         & $basePython.Source -m venv $venvDir
         if ($LASTEXITCODE -ne 0) { throw 'Could not create server\.venv.' }
-        & $venvPython -m pip install --disable-pip-version-check -r $requirements
-        if ($LASTEXITCODE -ne 0) { throw 'Could not install server dependencies.' }
         $Python = $venvPython
+    }
+    # A previous interrupted setup can leave python.exe but no pip or packages.
+    & $Python -c "import fastapi, uvicorn, websockets, psutil, httpx, pystray, PIL, qrcode, pythonnet" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        & $Python -m ensurepip --upgrade
+        if ($LASTEXITCODE -ne 0) { throw 'Could not bootstrap pip in server\.venv.' }
+        & $Python -m pip install --disable-pip-version-check -r $requirements
+        if ($LASTEXITCODE -ne 0) { throw 'Could not install server dependencies.' }
     }
 }
 
@@ -54,7 +61,7 @@ if (-not (Test-Path -LiteralPath $Python)) {
 if (-not $SkipRuntimeDownload -and -not $Simulate) {
     & $Python (Join-Path $serverDir 'bootstrap_runtime.py')
     if ($LASTEXITCODE -ne 0) {
-        Write-Warning 'Runtime component download failed. The server will start, but unavailable sensors will remain explicitly marked unavailable.'
+        throw 'Telemetry runtime verification failed. Check the download and hashes before starting.'
     }
 }
 
@@ -75,9 +82,10 @@ if (-not $NoUsb) {
         if ($serial) { $serverArgs += @('--adb-serial', $serial) }
     }
 }
+if ($FpsProcess) { $serverArgs += @('--fps-process', $FpsProcess) }
 if ($Token) { $serverArgs += @('--token', $Token) }
 
-Write-Host 'Starting PC Instrument Server (USB-first, ADB reverse managed automatically).'
+Write-Host 'Starting TetherHUD (USB-first, ADB reverse managed automatically).'
 Write-Host 'Leave this window open while monitoring. Press Ctrl+C to stop.'
 & $Python @serverArgs
 exit $LASTEXITCODE

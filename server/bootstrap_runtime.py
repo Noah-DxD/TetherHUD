@@ -15,7 +15,7 @@ import sys
 import tempfile
 import urllib.request
 import zipfile
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 
 SERVER_DIR = Path(__file__).resolve().parent
 
@@ -26,9 +26,8 @@ PRESENTMON = {
 }
 
 LHM = {
-    "url": "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v0.9.4/LibreHardwareMonitor-net472.zip",
-    "sha256": "d2e397cc4d33d65c6493dff83b9335bc341a3af31caafceef83f717fdab37448",
-    "size": 1930741,
+    "url": "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v0.9.6/LibreHardwareMonitor.zip",
+    "sha256": "086d9f1b5a99e643edc2cfaaac16051685b551e4c5ac0b32a57c58c0e529c001",
 }
 
 
@@ -70,33 +69,35 @@ def ensure_presentmon(*, force: bool = False, target_dir: Path | None = None) ->
 
 
 def ensure_lhm(*, force: bool = False, target_dir: Path | None = None) -> Path:
-    vendor = target_dir or (SERVER_DIR / "vendor")
+    vendor = target_dir or (SERVER_DIR / "vendor" / "lhm-0.9.6")
+    expected = {}
+    for line in (SERVER_DIR / "lhm-sha256.txt").read_text().splitlines():
+        digest, name = line.split()
+        expected[name] = digest
     marker = vendor / "LibreHardwareMonitorLib.dll"
-    if marker.exists() and not force:
-        print(f"[ok] LibreHardwareMonitor library already present at {marker}")
+    if vendor.exists() and any(p.name not in expected for p in vendor.iterdir()):
+        raise RuntimeError("Unexpected files in the LHM runtime directory. Use a clean directory.")
+    if not force and all((vendor / name).is_file() and _sha256(vendor / name) == digest
+                         for name, digest in expected.items()):
+        print("[ok] Verified LibreHardwareMonitor 0.9.6 runtime")
         return marker
     vendor.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(prefix="lhm.", suffix=".zip", delete=False) as tmp:
         archive = Path(tmp.name)
     try:
-        print(f"Downloading LibreHardwareMonitor v0.9.4 (.NET Framework 4.7.2) from {LHM['url']} ...")
+        print(f"Downloading LibreHardwareMonitor v0.9.6 from {LHM['url']} ...")
         _download_verified(LHM["url"], LHM["sha256"], archive)
         with zipfile.ZipFile(archive) as zipped:
-            for member in zipped.infolist():
-                if member.is_dir():
-                    continue
-                relative = PurePosixPath(member.filename)
-                if relative.is_absolute() or ".." in relative.parts:
-                    raise RuntimeError(f"unsafe path in LHM archive: {member.filename}")
-                destination = vendor.joinpath(*relative.parts)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                with zipped.open(member) as source, destination.open("wb") as output:
-                    shutil.copyfileobj(source, output)
+            for name, digest in expected.items():
+                data = zipped.read(name)
+                if hashlib.sha256(data).hexdigest() != digest:
+                    raise RuntimeError(f"Runtime hash mismatch: {name}")
+                (vendor / name).write_bytes(data)
     finally:
         archive.unlink(missing_ok=True)
     if not marker.exists():
         raise RuntimeError("LibreHardwareMonitor archive did not contain LibreHardwareMonitorLib.dll")
-    print(f"[ok] LibreHardwareMonitor v0.9.4 verified and extracted at {vendor}")
+    print("[ok] Verified and extracted LibreHardwareMonitor 0.9.6")
     return marker
 
 
