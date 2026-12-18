@@ -16,6 +16,7 @@ Logical commits in the final history:
 1. `feat(server): add USB-first ADB supervisor and frame pipeline` - server, runtime bootstrap, scripts, backend tests, EXE build script.
 2. `feat(android): build System Telemetry 2.0 instrument dashboard` - protocol/models/controller/settings/effects/dashboard/settings UI/tests/branding/release version.
 3. `docs(release): add validation report, guides, screenshots, and packaging` - documentation, licences, screenshots, and final release notes.
+4. `fix(android): isolate WebSocket close signals across reconnects` - per-socket completion signal prevents a late callback from an old socket closing a newly authenticated USB connection.
 
 ## Completed validation
 
@@ -24,6 +25,7 @@ Logical commits in the final history:
 - **Android unit suite:** 156 passed, 0 failed across 22 suites.
 - **Android release build:** R8 shrink, lint-vital, package, zipalign, APK Signature Scheme v2/v3 verified, version 2.0.0/versionCode 20.
 - **Physical device:** `DEVICE_SERIAL` verified as `SM-A546B`; release APK installed and launched automatically via `adb -P 5038 -s DEVICE_SERIAL`; `/ws` client connected through reverse loopback; dashboard and settings captured at 2340x1080.
+- **Token-refresh race:** final verification started the app with a persisted stale token, then launched the real server with a fresh token. One stale handshake was rejected and the refreshed connection remained at exactly one client, with one tracker connection and zero restarts.
 - **ADB:** no restarts, one persistent tracker connection, zero scan failures, one owned `track-devices` client. Existing ADB servers on ports 5037 and 5038 were not modified.
 - **Cleanup:** abrupt server stop terminated the tracker through the Windows Job Object. Normal code paths remove mappings and stop PresentMon.
 - **Recovery:** mapping removal restored automatically in 8.29 seconds with the final 15-second refresh; client returned to one connected session.

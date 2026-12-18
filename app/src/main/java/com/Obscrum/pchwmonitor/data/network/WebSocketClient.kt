@@ -4,10 +4,10 @@ import android.os.SystemClock
 import com.Obscrum.pchwmonitor.data.AppError
 import com.Obscrum.pchwmonitor.domain.model.WsMessage
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,7 +51,6 @@ class WebSocketClient(
     private val _trustedClient: OkHttpClient? = if (trustedCertHash != null) buildTrustedClient(trustedCertHash) else null
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
-    private val closedEvents = Channel<Unit>(Channel.CONFLATED)
     private var job: Job? = null
     private var ws: WebSocket? = null
     private var closed = false
@@ -84,21 +83,21 @@ class WebSocketClient(
         val maxBackoff = if (loopback) 2_000L else 30_000L
         var backoffMs = initialBackoff
         while (!closed) {
-            while (closedEvents.tryReceive().isSuccess) { /* discard */ }
             _connectionState.value = ConnectionState.CONNECTING
-            val socket = tryOpen(url)
-            if (socket == null) {
+            val opened = tryOpen(url)
+            if (opened == null) {
                 delay(backoffMs)
                 backoffMs = (backoffMs * 2).coerceAtMost(maxBackoff)
                 continue
             }
+            val (socket, closedSignal) = opened
             ws = socket
             backoffMs = initialBackoff
-            closedEvents.receive()
+            // Each socket owns its terminal signal. A late callback from a
+            // previously closed socket can therefore never tear down the new
+            // connection or cause a duplicate socket to be opened.
+            closedSignal.await()
             ws = null
-            while (closedEvents.tryReceive().isSuccess) {
-                // drain
-            }
             // Apply backoff after any disconnection to avoid tight retry loops
             // (e.g. auth failure → connect → fail → connect → fail …)
             delay(backoffMs)
@@ -106,18 +105,20 @@ class WebSocketClient(
         }
     }
 
-    private fun tryOpen(url: String): WebSocket? {
+    private fun tryOpen(url: String): Pair<WebSocket, CompletableDeferred<Unit>>? {
         return try {
             val client = _trustedClient ?: okHttp
             val request = Request.Builder().url(url).build()
-            client.newWebSocket(request, listener())
+            val closedSignal = CompletableDeferred<Unit>()
+            val socket = client.newWebSocket(request, listener(closedSignal))
+            socket to closedSignal
         } catch (e: Exception) {
             _messages.tryEmit(WsMessage.ParseFailure(url, e.message ?: "connect failed", error = AppError.ConnectFailed))
             null
         }
     }
 
-    private fun listener() = object : WebSocketListener() {
+    private fun listener(closedSignal: CompletableDeferred<Unit>) = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             _connectionState.value = ConnectionState.CONNECTED
             _latencyMs.value = null
@@ -159,7 +160,7 @@ class WebSocketClient(
             _messages.tryEmit(WsMessage.ParseFailure("socket", t.message ?: "socket failure", error = AppError.SocketFailure))
             markDisconnected(webSocket)
             _connectionState.value = ConnectionState.DISCONNECTED
-            closedEvents.trySend(Unit)
+            closedSignal.complete(Unit)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
@@ -168,7 +169,7 @@ class WebSocketClient(
             }
             markDisconnected(webSocket)
             _connectionState.value = ConnectionState.DISCONNECTED
-            closedEvents.trySend(Unit)
+            closedSignal.complete(Unit)
         }
     }
 

@@ -30,6 +30,7 @@
 - Orphaned tracker/PresentMon children are terminated when the Windows server process exits abruptly.
 - Dashboard text no longer inherits Material body line height inside compact instrument panels, fixing clipping at 450 dpi.
 - Frame graph replaces one-segment-per-sample calls with bucketed histories and renders spikes reliably on the physical A54.
+- A late close/failure callback from a superseded WebSocket can no longer terminate the newly authenticated connection or open a duplicate client after a token refresh.
 
 ### Validation
 

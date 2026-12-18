@@ -6,6 +6,10 @@ System Telemetry is a fork of [Xeakaes/PcHWmonitor](https://github.com/Xeakaes/P
 
 ![System Telemetry on Galaxy A54](docs/images/dashboard-obsidian-a54.png)
 
+Live physical-A54 capture against this PC with `--source auto` (non-elevated, so unavailable CPU thermal/clock/power fields are shown as `—` and no active presenting application shows `NO ACTIVE GAME`):
+
+![Live Ryzen 5 5600X and RTX 2060 telemetry on Galaxy A54](docs/images/dashboard-real-pc-a54.png)
+
 ## What changed
 
 - **USB transport is the default.** The Windows server binds to `127.0.0.1:8765`; a supervisor keeps `adb reverse tcp:8765 tcp:8765` installed for selected devices. Wi-Fi and UDP discovery require `--wifi-fallback`.

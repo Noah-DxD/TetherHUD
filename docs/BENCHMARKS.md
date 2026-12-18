@@ -88,6 +88,7 @@ The 60 FPS smoothness target is **not met continuously on this A54 sample**. The
 ### Physical USB behavior
 
 - Final `/health`: `mode=track-devices`, `adbPort=5038`, `targetSerials=[DEVICE_SERIAL]`, `trackerConnections=1`, `trackerRestarts=0`, `scanFailures=0`, `reverseOk=true`, `appLaunched=true`, `clients=1`.
+- After the per-socket reconnect-signal fix, launching the final real-hardware server with a fresh token while the app held an old token produced one rejected old-token handshake followed by exactly **one** authenticated client connection. The live capture in `docs/images/dashboard-real-pc-a54.png` shows detected `AMD Ryzen 5 5600X` and `NVIDIA GeForce RTX 2060`, with non-elevated unavailable fields rendered as `—`.
 - Process inspection during streaming showed one persistent `adb -P 5038 track-devices -l` client plus the two pre-existing ADB servers on 5037/5038. It did not spawn repeated `adb devices` commands.
 - Removing `tcp:8765` from the physical device while the server ran was detected by refresh, restored automatically in **8.29 seconds** with the final 15-second refresh interval, and `clients` returned to 1 without manual action.
 - An earlier identical test under the prior 30-second refresh restored in **18.11 seconds**.
