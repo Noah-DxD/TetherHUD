@@ -3,8 +3,7 @@
 The common path uses one long-lived ``adb track-devices -l`` process rather
 than spawning ``adb devices`` every second.  Short ADB commands are serialized,
 timeout-bounded, and retried with capped exponential backoff.  The supervisor
-never starts, kills, or restarts the user's ADB server; it only talks to the
-explicitly configured server port (``-P <port>``).
+uses the configured server port (``-P <port>``). The ADB client may auto-start its daemon.
 """
 
 from __future__ import annotations
@@ -12,6 +11,7 @@ from __future__ import annotations
 import logging
 import os
 import queue
+import shlex
 import shutil
 import subprocess
 import threading
@@ -35,6 +35,14 @@ class AdbDevice:
     product: str | None = None
     device: str | None = None
     transport_id: str | None = None
+
+    @property
+    def transport(self):
+        if self.serial.startswith("emulator-") and self.serial[9:].isdigit():
+            return "emulator"
+        if ":" in self.serial or self.serial.endswith("._adb-tls-connect._tcp"):
+            return "network"
+        return "usb"
 
 
 @dataclass
@@ -223,7 +231,9 @@ class AdbReverseSupervisor:
         return ((getattr(result, "stdout", "") or "") + "\n" + (getattr(result, "stderr", "") or "")).strip()
 
     def _allowed(self, device: AdbDevice) -> bool:
-        return not self.target_serials or device.serial in self.target_serials
+        if self.target_serials:
+            return device.serial in self.target_serials
+        return device.transport == "usb"
 
     def _reconcile(self, all_devices: list[AdbDevice], now: float) -> dict:
         devices = [device for device in all_devices if self._allowed(device)]
@@ -243,8 +253,12 @@ class AdbReverseSupervisor:
                     events.append(f"USB device detached: {serial} ({device.model or 'Android'})")
 
         for device in sorted(online, key=lambda item: item.serial):
+            if self._stop.is_set():
+                break
             with self._lock:
                 link = self._links.get(device.serial)
+                if link and device.transport_id != link.device.transport_id:
+                    link = None
                 is_new = link is None
                 if link is None:
                     link = DeviceLink(device=device)
@@ -265,7 +279,7 @@ class AdbReverseSupervisor:
                 if self.launch_app and link.reverse_ok and not link.app_launched and now >= link.next_launch_at:
                     launch_due = True
                     link.last_launch_attempt = now
-            if launch_due:
+            if launch_due and not self._stop.is_set():
                 events.extend(self._launch_app(device, link, now))
 
             if is_new:
@@ -358,12 +372,15 @@ class AdbReverseSupervisor:
             "true",
         ]
         if self.token:
-            args.extend(["--es", "pchw_token", self.token])
+            # adb shell joins argv into one command for the device shell.
+            args.extend(["--es", "pchw_token", shlex.quote(self.token)])
         try:
             result = self._run(args, timeout=max(self.command_timeout_s, 6.0))
         except Exception as exc:
-            return False, str(exc)
+            return False, f"ADB launch failed ({type(exc).__name__})"
         output = self._output(result)
+        if self.token:
+            output = output.replace(self.token, "[redacted]")
         lowered = output.lower()
         failed = getattr(result, "returncode", 1) != 0 or any(
             marker in lowered
@@ -521,6 +538,7 @@ class AdbReverseSupervisor:
                 )
                 reader.start()
                 first_frame = True
+                connected_at = time.monotonic()
                 while not self._stop.is_set():
                     try:
                         kind, payload_or_error = messages.get(timeout=self.poll_interval_s)
@@ -528,7 +546,9 @@ class AdbReverseSupervisor:
                         # Retry due work while the tracker stream remains open;
                         # this path never launches another adb scan subprocess.
                         now = time.monotonic()
-                        if self._has_due_link(now):
+                        if first_frame and now - connected_at > self.command_timeout_s * 2:
+                            raise TimeoutError("ADB did not send its initial device list")
+                        if not first_frame and self._has_due_link(now):
                             with self._lock:
                                 known = list(self._seen)
                             if known:
@@ -601,7 +621,9 @@ class AdbReverseSupervisor:
         if self.adb_path is None:
             return
         with self._lock:
-            serials = list(self._links)
+            serials = [serial for serial, link in self._links.items() if link.reverse_ok]
+            self._links.clear()
+            self._seen.clear()
         for serial in serials:
             try:
                 self._run(["-s", serial, "reverse", "--remove", f"tcp:{self.port}"], timeout=2.0)
@@ -615,7 +637,10 @@ class AdbReverseSupervisor:
                 serial: {
                     "reverseOk": link.reverse_ok,
                     "reverseFailures": link.reverse_failures,
-                    "nextReverseRetrySeconds": round(max(0.0, link.next_reverse_at - time.monotonic()), 2),
+                    "nextReverseRetrySeconds": (
+                        round(max(0.0, link.next_reverse_at - time.monotonic()), 2)
+                        if self.reverse_refresh_s or not link.reverse_ok else None
+                    ),
                     "appLaunched": link.app_launched,
                     "launchFailures": link.launch_failures,
                     "nextLaunchRetrySeconds": round(max(0.0, link.next_launch_at - time.monotonic()), 2),
@@ -642,6 +667,7 @@ class AdbReverseSupervisor:
                 "devices": [
                     {
                         "serial": device.serial,
+                        "transport": device.transport,
                         "state": device.state,
                         "model": device.model,
                         "product": device.product,

@@ -314,8 +314,14 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         if s is TunnelState.ERROR
         else None
     )
-    threading.Thread(target=tunnel.apply_auto_start, args=(port,), daemon=True).start()
-    icon.run()
+    def setup(icon):
+        icon.visible = True
+        if not stop_event.is_set():
+            threading.Thread(target=tunnel.apply_auto_start, args=(port,), daemon=True).start()
+        stop_event.wait()
+        icon.stop()
+
+    icon.run(setup=setup)
 
 
 def _serve_in_thread(
@@ -371,8 +377,9 @@ def _run_with_tray(
     )
     thread.start()
     tunnel = tunnel_manager if tunnel_manager is not None else TunnelManager()
-    _run_tray(stop_event, token=app.state.token, port=port, tunnel=tunnel)
-    tunnel.stop()
-    thread.join(timeout=5)
-    if app.state.fps_adapter is not None:
-        app.state.fps_adapter.stop()
+    try:
+        _run_tray(stop_event, token=app.state.token, port=port, tunnel=tunnel)
+    finally:
+        stop_event.set()
+        tunnel.stop()
+        thread.join(timeout=15)

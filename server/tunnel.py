@@ -237,6 +237,10 @@ class TunnelManager:
         # Single-start design: only the caller thread and the output reader mutate state.
         if not self._begin_start():
             return False
+        if (not name or name.startswith("-") or any(c in name for c in "\r\n")
+                or not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9.-]{0,252}", hostname)):
+            self._set_state(TunnelState.ERROR, "Invalid tunnel name or DNS hostname")
+            return False
         cloudflared = self._finder()
         if cloudflared is None:
             if not self._start_aborted():
@@ -270,7 +274,7 @@ class TunnelManager:
             if self._start_aborted():
                 return False
             process = subprocess.Popen(
-                [str(cloudflared), "tunnel", "run", "--config", str(cfg_path), name],
+                [str(cloudflared), "tunnel", "--config", str(cfg_path), "run", name],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,

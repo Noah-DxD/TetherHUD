@@ -1,6 +1,8 @@
 import sys
 import threading
 import time
+import subprocess
+import pytest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -15,6 +17,21 @@ from tunnel import (  # noqa: E402
     save_tunnel_config,
     write_ingress_config,
 )
+
+
+@pytest.fixture(autouse=True)
+def launch_python_shim_on_windows(monkeypatch):
+    # Windows does not implement POSIX shebang execution. Keep the actual
+    # child process, pipes, timeouts and termination behaviour under test.
+    if sys.platform == "win32":
+        original = subprocess.Popen.__init__
+
+        def launch(self, args, *rest, **kwargs):
+            if isinstance(args, list) and Path(args[0]).name == "cloudflared_shim":
+                args = [sys.executable, *args]
+            return original(self, args, *rest, **kwargs)
+
+        monkeypatch.setattr(subprocess.Popen, "__init__", launch)
 
 
 def write_shim(tmp_path, body: str) -> Path:
@@ -311,8 +328,8 @@ def test_start_named_existing_tunnel_no_create_and_ingress_written(tmp_path):
         "  - service: http_status:404\n"
     )
 
-    calls = wait_for_calls(tmp_path, "tunnel run --config")
-    assert "tunnel run --config" in calls
+    calls = wait_for_calls(tmp_path, "tunnel --config")
+    assert "tunnel --config" in calls
     assert "tunnel create" not in calls
 
     mgr.stop()
@@ -427,7 +444,7 @@ def test_route_dns_failure_aborts_start(tmp_path):
     assert mgr.start_named("pc", "pc.example.com", 8765) is False
     assert mgr.state is TunnelState.ERROR
     calls = (tmp_path / "calls.log").read_text(encoding="utf-8")
-    assert "tunnel run" not in calls
+    assert "tunnel --config" not in calls
 
 
 def test_apply_auto_start_refused_when_already_running(tmp_path):
@@ -653,7 +670,7 @@ def test_starts_refused_while_bootstrap_in_progress(tmp_path):
 
     calls = (tmp_path / "calls.log").read_text(encoding="utf-8")
     assert "tunnel --url" not in calls
-    assert "tunnel run" not in calls
+    assert "tunnel --config" not in calls
 
 
 def test_stop_during_bootstrap_cancels_start(tmp_path):
@@ -686,7 +703,7 @@ def test_stop_during_bootstrap_cancels_start(tmp_path):
     calls = (tmp_path / "calls.log").read_text(encoding="utf-8")
     assert "tunnel list" in calls
     assert "tunnel create" not in calls
-    assert "tunnel run" not in calls
+    assert "tunnel --config" not in calls
     assert "tunnel --url" not in calls
 
 
@@ -781,7 +798,7 @@ def test_create_already_exists_relists_and_recovers(tmp_path):
     assert mgr.state is TunnelState.RUNNING
     cfg = load_tunnel_config(cfg_dir)
     assert cfg.tunnel_id == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
-    calls = wait_for_calls(tmp_path, "tunnel run --config")
+    calls = wait_for_calls(tmp_path, "tunnel --config")
     assert calls.count("tunnel list") == 2
     assert calls.count("tunnel create") == 1
 

@@ -86,6 +86,14 @@ def main() -> None:
                         help="start a Cloudflare Tunnel. Use 'quick' for temporary URL, or provide a tunnel name for persistent URL")
     parser.add_argument("--tunnel-hostname", default=None, help="public hostname for a named tunnel (falls back to saved tunnel config)")
     args = parser.parse_args()
+    if not 1 <= args.port <= 65535:
+        parser.error("--port must be between 1 and 65535")
+    if args.usb and args.port == args.adb_port:
+        parser.error("--port and --adb-port must be distinct")
+    if args.usb and args.ssl_cert and not args.no_launch:
+        parser.error("USB auto-launch uses loopback ws. Use --no-launch for a manual TLS profile.")
+    if args.ssl_cert != "auto" and bool(args.ssl_cert) != bool(args.ssl_key):
+        parser.error("Supply both --ssl-cert and --ssl-key")
     if not 1 <= args.adb_port <= 65535:
         parser.error("--adb-port must be between 1 and 65535")
 
@@ -138,7 +146,10 @@ def main() -> None:
                 "openssl", "x509", "-in", cert_path, "-noout",
                 "-pubkey", "-outform", "DER",
             ], capture_output=True, check=True)
-            spki_der = result.stdout
+            spki_der = subprocess.run(
+                ["openssl", "pkey", "-pubin", "-outform", "DER"],
+                input=result.stdout, capture_output=True, check=True,
+            ).stdout
             import hashlib
             spki_sha256 = hashlib.sha256(spki_der).digest()
             import base64
@@ -182,7 +193,7 @@ def main() -> None:
         if resolved_adb is None:
             logger.warning("adb not found; USB-only server will listen on %s:%d without automatic forwarding", bind_host, args.port)
         else:
-            targets = ", ".join(args.adb_serials or ()) or "all authorized devices"
+            targets = ", ".join(args.adb_serials or ()) or "authorized USB devices"
             logger.info(
                 "USB supervisor enabled with %s on ADB server port %d (targets: %s; app launch=%s)",
                 resolved_adb,

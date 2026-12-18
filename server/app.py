@@ -4,6 +4,7 @@ import hmac
 import json
 import logging
 import platform
+import socket
 import sys
 import threading
 import time
@@ -116,15 +117,8 @@ def build_app(
             window_s=fps_window_s,
             sample_interval_s=frame_interval_ms / 1000.0,
         )
-        if not fps_adapter.start():
-            fps_adapter = None
-            frame_sample = None
-            logger.warning("PresentMon unavailable; FPS disabled")
-        else:
-            frame_sample = fps_adapter.sample
-            # Safety net: if the process crashes or is killed outright, the
-            # PresentMon child (and its ETW session) must not outlive us.
-            atexit.register(fps_adapter.stop)
+        frame_sample = fps_adapter.capture
+        atexit.register(fps_adapter.stop)
         base_sample = sample
 
     def composite() -> StatusMessage:
@@ -145,12 +139,12 @@ def build_app(
         interval_ms=interval_ms,
         frame_sample=frame_sample,
         frame_interval_ms=frame_interval_ms,
+        on_idle=fps_adapter.stop if fps_adapter else None,
     )
     app = FastAPI(title="TetherHUD bridge")
     app.state.hub = hub
     app.state.fps_process = fps_process
     app.state.fps_adapter = fps_adapter
-    app.state.fps_active = fps_adapter is not None
     app.state.welcome = WelcomeMessage(
         intervalMs=interval_ms,
         frameIntervalMs=frame_interval_ms,
@@ -173,6 +167,18 @@ def build_app(
     @app.get("/health")
     async def health():
         supervisor = app.state.usb_supervisor
+        usb = None
+        if supervisor is not None:
+            snapshot = supervisor.snapshot()
+            # Never expose serials, local paths or command output on this public route.
+            usb = {key: snapshot[key] for key in (
+                "mode", "adbPort", "trackerRunning", "trackerConnections",
+                "trackerRestarts", "scanFailures",
+            )}
+            usb["devices"] = [
+                {key: device[key] for key in ("state", "transport", "reverseOk", "appLaunched")}
+                for device in snapshot["devices"]
+            ]
         return {
             "ok": True,
             "source": source_name,
@@ -183,20 +189,25 @@ def build_app(
             "sensorIntervalMs": interval_ms,
             "bindHost": app.state.bind_host,
             "wifiFallback": app.state.wifi_fallback,
-            "usb": supervisor.snapshot() if supervisor is not None else None,
+            "usb": usb,
         }
 
     async def _authenticated(ws: WebSocket) -> bool:
         try:
             raw = await asyncio.wait_for(ws.receive_text(), timeout=app.state.auth_timeout)
-        except (asyncio.TimeoutError, WebSocketDisconnect):
+        except (asyncio.TimeoutError, WebSocketDisconnect, KeyError, RuntimeError):
+            return False
+        if len(raw) > 4096:
             return False
         try:
             payload = json.loads(raw)
-        except json.JSONDecodeError:
+        except (ValueError, RecursionError):
             return False
-        return payload.get("type") == "auth" and hmac.compare_digest(
-            str(payload.get("token", "")), str(app.state.token)
+        if not isinstance(payload, dict) or payload.get("type") != "auth":
+            return False
+        provided = payload.get("token")
+        return isinstance(provided, str) and hmac.compare_digest(
+            provided.encode(errors="surrogatepass"), app.state.token.encode()
         )
 
     @app.websocket("/ws")
@@ -208,14 +219,20 @@ def build_app(
             return
         # Rate limiting per client IP
         client_ip = ws.client.host if ws.client else "unknown"
-        now = time.time()
+        now = time.monotonic()
+        if len(app.state._conn_attempts) >= 1024:
+            app.state._conn_attempts = {
+                ip: times for ip, times in app.state._conn_attempts.items()
+                if times and times[-1] > now - app.state._RATE_WINDOW
+            }
+            if client_ip not in app.state._conn_attempts and len(app.state._conn_attempts) >= 1024:
+                await ws.close(code=1008)
+                return
         attempts = app.state._conn_attempts.setdefault(client_ip, [])
         # Prune old entries
         cutoff = now - app.state._RATE_WINDOW
         attempts[:] = [t for t in attempts if t > cutoff]
-        if not attempts:
-            app.state._conn_attempts.pop(client_ip, None)
-        is_loopback = client_ip in ("127.0.0.1", "::1")
+        is_loopback = client_ip in ("127.0.0.1", "::1") and "cf-connecting-ip" not in ws.headers
         if not is_loopback and len(attempts) >= app.state._MAX_CONNS_PER_MIN:
             logger.warning("rate limit: rejected connection from %s (%d in last %ds)",
                            client_ip, len(attempts), int(app.state._RATE_WINDOW))
@@ -240,7 +257,7 @@ def build_app(
                     break
                 try:
                     payload = json.loads(raw)
-                except (json.JSONDecodeError, TypeError):
+                except (ValueError, TypeError, RecursionError):
                     continue
                 if isinstance(payload, dict) and payload.get("type") == "ping":
                     pong = json.dumps({"type": "pong", "id": payload.get("id")}, separators=(",", ":"))
@@ -271,6 +288,11 @@ async def _run_forever(
     app.state.bind_host = host
     app.state.wifi_fallback = wifi_fallback
     app.state.usb_supervisor = usb_supervisor
+    # Reserve the listener before touching any existing ADB mappings or ETW session.
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    listener = socket.create_server((host, port), family=family)
+    if app.state.fps_adapter is not None:
+        app.state.fps_adapter.session = f"TetherHUDTelemetry-{port}"
     task = asyncio.create_task(app.state.hub.tick_forever())
     if usb_supervisor is not None:
         usb_supervisor.start()
@@ -281,17 +303,20 @@ async def _run_forever(
     try:
         config = uvicorn.Config(
             app, host=host, port=port,
+            ws_max_size=8192, ws_per_message_deflate=False,
             log_level="info", log_config=None, access_log=False,
             ssl_keyfile=ssl_key, ssl_certfile=ssl_cert,
         )
         server = uvicorn.Server(config)
         if stop_event is not None:
             monitor = asyncio.create_task(_wait_for_stop(server, stop_event))
-        await server.serve()
+        await server.serve(sockets=[listener])
     finally:
+        listener.close()
         if monitor is not None:
             monitor.cancel()
         task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
         if broadcast_thread is not None:
             stop_broadcast(broadcast_thread)
         if usb_supervisor is not None:

@@ -106,3 +106,24 @@ def test_health_reports_usb_first_binding_metadata():
         assert health["protocolVersion"] == 2
         assert health["bindHost"] == "127.0.0.1"
         assert health["wifiFallback"] is False
+
+
+@pytest.mark.parametrize("payload", [[], None, {"type": "auth", "token": 7}, {"type": "auth", "token": "ä"}])
+def test_bad_auth_is_closed_without_server_exception(payload):
+    with TestClient(build_app(simulate=True, token="7")) as client:
+        with pytest.raises(WebSocketDisconnect) as error:
+            with client.websocket_connect("/ws") as ws:
+                ws.send_json(payload)
+                ws.receive_json()
+        assert error.value.code == 1008
+
+
+def test_remote_rate_limit_retains_first_attempt():
+    app = build_app(simulate=True)
+    with TestClient(app) as client:
+        for _ in range(10):
+            with client.websocket_connect("/ws") as ws:
+                assert ws.receive_json()["type"] == "welcome"
+        with pytest.raises(WebSocketDisconnect):
+            with client.websocket_connect("/ws"):
+                pytest.fail("eleventh connection must be rejected")

@@ -12,7 +12,7 @@ from adb_reverse import AdbReverseSupervisor, find_adb, parse_adb_devices  # noq
 DEVICES_OUTPUT = """* daemon started successfully
 List of devices attached
 R5CT111 device product:a54x model:SM_A546B device:a54 transport_id:1
-emulator-5554 device product:sdk model:Pixel_9 device:emu transport_id:2
+SECOND_PHONE device product:phone model:Pixel_9 device:phone transport_id:2
 OFFLINE123 offline transport_id:3
 UNAUTH456 unauthorized usb:1-2 transport_id:4
 """
@@ -47,7 +47,7 @@ class FakeRunner:
 
 def test_parse_devices_retains_states_and_metadata():
     devices = parse_adb_devices(DEVICES_OUTPUT)
-    assert [device.serial for device in devices] == ["R5CT111", "emulator-5554", "OFFLINE123", "UNAUTH456"]
+    assert [device.serial for device in devices] == ["R5CT111", "SECOND_PHONE", "OFFLINE123", "UNAUTH456"]
     assert devices[0].model == "SM_A546B"
     assert devices[0].transport_id == "1"
     assert devices[2].state == "offline"
@@ -78,14 +78,14 @@ def test_supervisor_reverses_and_launches_all_authorized_devices_only():
     links = {device["serial"]: device for device in snapshot["devices"]}
     assert links["R5CT111"]["reverseOk"] is True
     assert links["R5CT111"]["appLaunched"] is True
-    assert links["emulator-5554"]["reverseOk"] is True
+    assert links["SECOND_PHONE"]["reverseOk"] is True
     assert links["OFFLINE123"]["reverseOk"] is False
     assert links["UNAUTH456"]["reverseOk"] is False
 
     reverse_calls = [call for call in runner.calls if "reverse" in call and "--remove" not in call]
     assert reverse_calls == [
         ["adb", "-P", "5037", "-s", "R5CT111", "reverse", "tcp:8765", "tcp:8765"],
-        ["adb", "-P", "5037", "-s", "emulator-5554", "reverse", "tcp:8765", "tcp:8765"],
+        ["adb", "-P", "5037", "-s", "SECOND_PHONE", "reverse", "tcp:8765", "tcp:8765"],
     ]
     launches = [call for call in runner.calls if "am" in call and "start" in call]
     assert len(launches) == 2
@@ -117,14 +117,14 @@ def test_supervisor_reapplies_and_relaunches_after_unplug_replug():
     supervisor = AdbReverseSupervisor(8765, adb_path="adb", runner=runner)
     supervisor.tick_once(now=10.0)
 
-    runner.devices_output = "List of devices attached\nemulator-5554 device product:sdk model:Pixel_9 device:emu transport_id:2\n"
+    runner.devices_output = "List of devices attached\nSECOND_PHONE device product:phone model:Pixel_9 device:phone transport_id:2\n"
     detached = supervisor.tick_once(now=11.0)
-    assert {device["serial"] for device in detached["devices"]} == {"emulator-5554"}
+    assert {device["serial"] for device in detached["devices"]} == {"SECOND_PHONE"}
 
     runner.calls.clear()
     runner.devices_output = DEVICES_OUTPUT
     reattached = supervisor.tick_once(now=12.0)
-    assert {device["serial"] for device in reattached["devices"] if device["appLaunched"]} == {"R5CT111", "emulator-5554"}
+    assert {device["serial"] for device in reattached["devices"] if device["appLaunched"]} == {"R5CT111", "SECOND_PHONE"}
     launches = [call for call in runner.calls if "am" in call and "start" in call]
     assert len(launches) == 1 and "R5CT111" in launches[0]
 
@@ -183,7 +183,7 @@ def test_configurable_adb_port_and_explicit_physical_serial_target():
     assert snapshot["targetSerials"] == ["R5CT111"]
     assert [device["serial"] for device in snapshot["devices"]] == ["R5CT111"]
     assert all(call[:3] == ["adb", "-P", "5038"] for call in runner.calls)
-    assert not any("emulator-5554" in call for call in runner.calls)
+    assert not any("SECOND_PHONE" in call for call in runner.calls)
     assert runner.calls[0] == ["adb", "-P", "5038", "devices", "-l"]
     assert any(call[3:] == ["-s", "R5CT111", "reverse", "tcp:8765", "tcp:8765"] for call in runner.calls)
     assert any("-s" in call and "R5CT111" in call and "am" in call for call in runner.calls)
@@ -356,3 +356,23 @@ def test_persistent_tracker_uses_one_stream_and_cleans_up_on_stop():
     assert trackers[0][1].terminated is True
     assert supervisor.snapshot()["trackerRunning"] is False
     assert any("reverse" in call and "--remove" in call for call in runner.calls)
+
+
+def test_network_and_emulator_require_explicit_selection():
+    runner = FakeRunner()
+    runner.devices_output = "emulator-5554 device transport_id:5\n192.0.2.1:5555 device transport_id:6"
+    assert not AdbReverseSupervisor(adb_path="adb", runner=runner).tick_once()["devices"]
+    assert len(runner.calls) == 1
+    allowed = AdbReverseSupervisor(adb_path="adb", runner=runner, target_serials=["emulator-5554"])
+    assert allowed.tick_once()["devices"][0]["transport"] == "emulator"
+
+
+def test_replacement_transport_relaunches_without_intermediate_offline():
+    runner = FakeRunner()
+    agent = AdbReverseSupervisor(adb_path="adb", runner=runner, reverse_refresh_s=0)
+    agent.tick_once(now=10)
+    runner.calls.clear()
+    runner.devices_output = DEVICES_OUTPUT.replace("transport_id:1", "transport_id:9")
+    agent.tick_once(now=11)
+    assert len([cmd for cmd in runner.calls if "am" in cmd]) == 1
+    assert agent.snapshot()["devices"][0]["nextReverseRetrySeconds"] is None
