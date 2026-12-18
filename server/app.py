@@ -146,7 +146,7 @@ def build_app(
         frame_sample=frame_sample,
         frame_interval_ms=frame_interval_ms,
     )
-    app = FastAPI(title="PC HW Monitor bridge")
+    app = FastAPI(title="TetherHUD bridge")
     app.state.hub = hub
     app.state.fps_process = fps_process
     app.state.fps_adapter = fps_adapter

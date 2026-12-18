@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">System Telemetry</string>
+    <string name="app_name">TetherHUD</string>
     <string name="tab_dashboard">仪表盘</string>
     <string name="tab_history">历史</string>
     <string name="tab_settings">设置</string>
@@ -186,7 +186,7 @@
     <string name="notif_line_low1">1%% 低帧: %1$.0f</string>
     <string name="unknown_device">未知设备</string>
     <string name="setup_info_title">连接到电脑</string>
-    <string name="setup_info_step1">从发布页面下载服务器（PcHwMonitor.exe，约 50 MB）</string>
+    <string name="setup_info_step1">从发布页面下载服务器（TetherHUD.exe，约 50 MB）</string>
     <string name="setup_info_step2">运行它。无需安装</string>
     <string name="setup_info_step3">确保手机和电脑连接同一 Wi-Fi，然后点按“扫描二维码”</string>
     <string name="setup_info_smartscreen">如果 Windows 显示 SmartScreen 警告：更多信息，然后仍要运行</string>

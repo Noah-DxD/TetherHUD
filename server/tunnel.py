@@ -497,12 +497,12 @@ def default_config_dir() -> Path:
     if sys.platform == "win32":
         appdata = os.environ.get("APPDATA")
         if appdata:
-            return Path(appdata) / "PcHwMonitor"
-        return Path.home() / "AppData/Roaming/PcHwMonitor"
+            return Path(appdata) / "TetherHUD"
+        return Path.home() / "AppData/Roaming/TetherHUD"
     xdg = os.environ.get("XDG_CONFIG_HOME")
     if xdg:
-        return Path(xdg) / "pchwmonitor"
-    return Path.home() / ".config/pchwmonitor"
+        return Path(xdg) / "tetherhud"
+    return Path.home() / ".config/tetherhud"
 
 
 def load_tunnel_config(config_dir: Path) -> TunnelConfig:

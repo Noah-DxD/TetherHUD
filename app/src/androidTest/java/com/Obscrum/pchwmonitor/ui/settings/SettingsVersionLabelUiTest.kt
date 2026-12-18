@@ -61,7 +61,7 @@ class SettingsVersionLabelUiTest {
             }
         }
 
-        compose.onNodeWithText("PC HW Monitor v${BuildConfig.VERSION_NAME}")
+        compose.onNodeWithText("TetherHUD v${BuildConfig.VERSION_NAME}")
             .performScrollTo()
             .assertIsDisplayed()
     }

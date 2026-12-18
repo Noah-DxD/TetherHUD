@@ -1,5 +1,5 @@
 @echo off
-REM System Telemetry - single-file Windows server build (run from project root)
+REM TetherHUD - single-file Windows server build (run from project root)
 setlocal
 set ROOT=%~dp0
 set PY=%ROOT%server\.venv\Scripts\python.exe
@@ -37,10 +37,10 @@ if not exist "%VENDOR%\cloudflared.exe" (
 set PRESENTMON_ARGS=
 if exist "%PRESENTMON%" set PRESENTMON_ARGS=--add-data "%ROOT%server\presentmon\PresentMon64.exe;."
 
-"%PY%" -m PyInstaller --onefile --noconsole --uac-admin --name PcHwMonitor ^
+"%PY%" -m PyInstaller --onefile --noconsole --uac-admin --name TetherHUD ^
   --hidden-import psutil --hidden-import pystray --hidden-import PIL --hidden-import pythonnet ^
   --hidden-import process_guard ^
   --add-data "%VENDOR%;." %PRESENTMON_ARGS% server\main.py
 if errorlevel 1 exit /b 1
-echo Built dist\PcHwMonitor.exe
+echo Built dist\TetherHUD.exe
 endlocal

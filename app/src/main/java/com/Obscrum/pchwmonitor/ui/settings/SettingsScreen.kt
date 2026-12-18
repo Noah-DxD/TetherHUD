@@ -437,7 +437,7 @@ fun SettingsScreen(
         }
         Spacer(modifier = Modifier.height(32.dp))
         Text(
-            text = "PC HW Monitor v${BuildConfig.VERSION_NAME}",
+            text = "TetherHUD v${BuildConfig.VERSION_NAME}",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier

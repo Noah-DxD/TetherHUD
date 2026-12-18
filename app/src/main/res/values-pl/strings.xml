@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">System Telemetry</string>
+    <string name="app_name">TetherHUD</string>
     <string name="tab_dashboard">Panel</string>
     <string name="tab_history">Historia</string>
     <string name="tab_settings">Ustawienia</string>
@@ -186,7 +186,7 @@
     <string name="notif_line_low1">1 %% niskich: %1$.0f</string>
     <string name="unknown_device">Nieznane urządzenie</string>
     <string name="setup_info_title">Połącz się z komputerem</string>
-    <string name="setup_info_step1">Pobierz serwer (PcHwMonitor.exe, ~50 MB) ze strony wydań</string>
+    <string name="setup_info_step1">Pobierz serwer (TetherHUD.exe, ~50 MB) ze strony wydań</string>
     <string name="setup_info_step2">Uruchom go. Instalacja nie jest wymagana</string>
     <string name="setup_info_step3">Trzymaj telefon i komputer w tej samej sieci Wi-Fi, a następnie dotknij \"Zeskanuj kod QR\"</string>
     <string name="setup_info_smartscreen">Jeśli Windows pokaże ostrzeżenie SmartScreen: Więcej informacji, następnie Uruchom mimo to</string>

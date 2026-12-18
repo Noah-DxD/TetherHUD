@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$TaskName = 'PC Instrument Telemetry',
+    [string]$TaskName = 'TetherHUD',
     [int]$DelaySeconds = 10,
     [int]$Port = 8765,
     [int]$AdbPort = 5037,

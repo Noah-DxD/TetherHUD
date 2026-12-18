@@ -27,11 +27,11 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.Obscrum.pchwmonitor"
+        applicationId = "io.github.noahdxd.tetherhud"
         minSdk = 24
         targetSdk = 37
-        versionCode = 20
-        versionName = "2.0.0"
+        versionCode = 1
+        versionName = "1.0.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

@@ -1,1 +1,0 @@
-Windows PC'nin CPU, GPU ve RAM verilerini Wi-Fi'da telefonda göster.

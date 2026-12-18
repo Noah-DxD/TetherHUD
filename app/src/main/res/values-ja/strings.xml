@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">System Telemetry</string>
+    <string name="app_name">TetherHUD</string>
     <string name="tab_dashboard">ダッシュボード</string>
     <string name="tab_history">履歴</string>
     <string name="tab_settings">設定</string>
@@ -186,7 +186,7 @@
     <string name="notif_line_low1">1%%ロー: %1$.0f</string>
     <string name="unknown_device">不明なデバイス</string>
     <string name="setup_info_title">PCに接続</string>
-    <string name="setup_info_step1">リリースページからサーバー (PcHwMonitor.exe、約 50 MB) をダウンロード</string>
+    <string name="setup_info_step1">リリースページからサーバー (TetherHUD.exe、約 50 MB) をダウンロード</string>
     <string name="setup_info_step2">実行してください。インストールは不要です</string>
     <string name="setup_info_step3">スマートフォンとPCを同じWi-Fiに接続し、「QRコードをスキャン」をタップ</string>
     <string name="setup_info_smartscreen">WindowsにSmartScreenの警告が表示された場合: 「詳細情報」をクリックし、「実行する」を選択</string>

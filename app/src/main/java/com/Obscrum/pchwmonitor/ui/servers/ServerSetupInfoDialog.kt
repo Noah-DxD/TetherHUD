@@ -24,8 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import com.Obscrum.pchwmonitor.R
 
-private val RELEASES_URL = "https://github.com/Xeakaes/PcHWmonitor/releases"
-private val GUIDE_URL = "https://xeakaes.github.io/PcHWmonitor/"
+private val RELEASES_URL = "https://github.com/Noah-DxD/TetherHUD/releases"
+private val GUIDE_URL = "https://github.com/Noah-DxD/TetherHUD#usb-setup"
 
 @Composable
 fun ServerSetupInfoDialog(onDismiss: () -> Unit) {

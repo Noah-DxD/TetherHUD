@@ -19,6 +19,6 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Pc HW Monitor"
+rootProject.name = "TetherHUD"
 include(":app")
  

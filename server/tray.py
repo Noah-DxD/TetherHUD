@@ -53,9 +53,9 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
                 subprocess.run(
                     ["clip"], input=payload.encode("utf-16-le"), check=True,
                 )
-            icon.notify("Connection info copied to clipboard.", "PC HW Monitor")
+            icon.notify("Connection info copied to clipboard.", "TetherHUD")
         except Exception:
-            icon.notify(f"Copy failed. Payload:\n{payload}", "PC HW Monitor")
+            icon.notify(f"Copy failed. Payload:\n{payload}", "TetherHUD")
 
     def _show_qr(icon, item):
         threading.Thread(target=_open_qr_window, args=(_connection_payload(),), daemon=True).start()
@@ -72,7 +72,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
             buf = io.BytesIO()
             img.save(buf, format="PNG")
             root = tk.Tk()
-            root.title("PC HW Monitor — Scan to connect")
+            root.title("TetherHUD — Scan to connect")
             photo = tk.PhotoImage(data=buf.getvalue())
             tk.Label(root, image=photo).pack(padx=12, pady=(12, 4))
             tk.Label(root, text=payload, wraplength=340, justify="center",
@@ -95,28 +95,28 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         )
         if tunnel.is_running and tunnel.url:
             info_text += f"\n\nTunnel: {tunnel.url}"
-        icon.notify(info_text, "PC HW Monitor")
+        icon.notify(info_text, "TetherHUD")
 
     # --- Tunnel actions ---
     def _start_quick_tunnel(icon, item):
         if tunnel.is_running:
-            icon.notify("Tunnel already running.", "PC HW Monitor")
+            icon.notify("Tunnel already running.", "TetherHUD")
             return
         if not tunnel.has_cloudflared():
-            icon.notify("cloudflared.exe not found.\nPlace it next to PcHwMonitor.exe.", "PC HW Monitor")
+            icon.notify("cloudflared.exe not found.\nPlace it next to TetherHUD.exe.", "TetherHUD")
             return
         tunnel.start_quick(port)
 
     def _start_named_tunnel(icon, item):
         if tunnel.is_running:
-            icon.notify("Tunnel already running.", "PC HW Monitor")
+            icon.notify("Tunnel already running.", "TetherHUD")
             return
         if not tunnel.has_cloudflared():
-            icon.notify("cloudflared.exe not found.\nPlace it next to PcHwMonitor.exe or in vendor/.", "PC HW Monitor")
+            icon.notify("cloudflared.exe not found.\nPlace it next to TetherHUD.exe or in vendor/.", "TetherHUD")
             return
         # Check if authenticated
         if not _is_cloudflared_authenticated():
-            icon.notify("Not authenticated with Cloudflare.\nPlease run 'Cloudflare Login' first.", "PC HW Monitor")
+            icon.notify("Not authenticated with Cloudflare.\nPlease run 'Cloudflare Login' first.", "TetherHUD")
             return
         # Check if there are existing tunnels to offer as choices
         existing = tunnel.list_tunnels()
@@ -213,27 +213,27 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
 
     def _cloudflare_login(icon, item):
         if not tunnel.has_cloudflared():
-            icon.notify("cloudflared.exe not found.", "PC HW Monitor")
+            icon.notify("cloudflared.exe not found.", "TetherHUD")
             return
-        icon.notify("Opening Cloudflare login page...\nAuthenticate in your browser.", "PC HW Monitor")
+        icon.notify("Opening Cloudflare login page...\nAuthenticate in your browser.", "TetherHUD")
         def _run_login():
             ok = tunnel.login()
             icon.notify(
                 "Cloudflare login successful." if ok else "Login failed — check cloudflared output.",
-                "PC HW Monitor",
+                "TetherHUD",
             )
         threading.Thread(target=_run_login, daemon=True).start()
 
     def _stop_tunnel(icon, item):
         if not tunnel.is_running:
-            icon.notify("No tunnel running.", "PC HW Monitor")
+            icon.notify("No tunnel running.", "TetherHUD")
             return
         tunnel.stop()
-        icon.notify("Tunnel stopped.", "PC HW Monitor")
+        icon.notify("Tunnel stopped.", "TetherHUD")
 
     def _copy_tunnel_url(icon, item):
         if not tunnel.is_running or not tunnel.url:
-            icon.notify("No active tunnel URL to copy.", "PC HW Monitor")
+            icon.notify("No active tunnel URL to copy.", "TetherHUD")
             return
         try:
             import subprocess
@@ -247,15 +247,15 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
                 subprocess.run(
                     ["clip"], input=tunnel.url.encode("utf-16-le"), check=True,
                 )
-            icon.notify(f"Tunnel URL copied:\n{tunnel.url}", "PC HW Monitor")
+            icon.notify(f"Tunnel URL copied:\n{tunnel.url}", "TetherHUD")
         except Exception:
-            icon.notify(f"Tunnel URL:\n{tunnel.url}", "PC HW Monitor")
+            icon.notify(f"Tunnel URL:\n{tunnel.url}", "TetherHUD")
 
     def _show_tunnel_url(icon, item):
         if not tunnel.is_running or not tunnel.url:
-            icon.notify("No active tunnel.", "PC HW Monitor")
+            icon.notify("No active tunnel.", "TetherHUD")
             return
-        icon.notify(f"Tunnel URL:\n{tunnel.url}", "PC HW Monitor")
+        icon.notify(f"Tunnel URL:\n{tunnel.url}", "TetherHUD")
 
     def _show_exit(icon, item):
         tunnel.stop()
@@ -277,7 +277,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         tunnel.set_auto_start(not current)
         enabled = tunnel.get_config().auto_start
         icon.notify(
-            f"Auto-start named tunnel {'enabled' if enabled else 'disabled'}.", "PC HW Monitor"
+            f"Auto-start named tunnel {'enabled' if enabled else 'disabled'}.", "TetherHUD"
         )
 
     menu = pystray.Menu(
@@ -307,10 +307,10 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Exit", _show_exit),
     )
-    icon = pystray.Icon("PcHwMonitor", _tray_image(), "PC HW Monitor", menu)
-    tunnel.add_url_listener(lambda u: icon.notify(f"Tunnel ready:\n{u}", "PC HW Monitor"))
+    icon = pystray.Icon("TetherHUD", _tray_image(), "TetherHUD", menu)
+    tunnel.add_url_listener(lambda u: icon.notify(f"Tunnel ready:\n{u}", "TetherHUD"))
     tunnel.add_state_listener(
-        lambda s: icon.notify(f"Tunnel error:\n{tunnel.last_error}", "PC HW Monitor")
+        lambda s: icon.notify(f"Tunnel error:\n{tunnel.last_error}", "TetherHUD")
         if s is TunnelState.ERROR
         else None
     )

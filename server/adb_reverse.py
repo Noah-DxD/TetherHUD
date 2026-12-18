@@ -24,7 +24,7 @@ from process_guard import assign_to_cleanup_job
 
 logger = logging.getLogger("pchw.usb")
 
-APP_COMPONENT = "com.Obscrum.pchwmonitor/.MainActivity"
+APP_COMPONENT = "io.github.noahdxd.tetherhud/com.Obscrum.pchwmonitor.MainActivity"
 
 
 @dataclass(frozen=True, slots=True)

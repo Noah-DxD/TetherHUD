@@ -221,7 +221,7 @@ def run_one(
             pass
         if scenario == "hardware" and presentmon is not None:
             exe = (server_dir / "presentmon" / "PresentMon64.exe") if candidate else presentmon
-            session_name = "PcHwMonitorTelemetry" if candidate else "PresentMon"
+            session_name = "TetherHUDTelemetry" if candidate else "PresentMon"
             try:
                 subprocess.run(
                     [str(exe), "--session_name", session_name, "--terminate_existing_session"],

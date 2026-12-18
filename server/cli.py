@@ -46,7 +46,7 @@ def _cleanup_cert(cert_path, key_path):
 
 def main() -> None:
     _redirect_noconsole_streams()
-    parser = argparse.ArgumentParser(description="PC HW Monitor bridge server")
+    parser = argparse.ArgumentParser(description="TetherHUD bridge server")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--host", default=None, help="bind address (default: 127.0.0.1 for USB-only mode)")
     parser.add_argument("--wifi-fallback", action="store_true", help="opt in to LAN/Wi-Fi access on 0.0.0.0 and discovery broadcasts")

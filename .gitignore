@@ -38,3 +38,10 @@ key.properties
 release-v1.3/
 app/keystore/
 app-release-v1.6.0.apk
+
+/work/
+/outputs/
+*.jks
+*.keystore
+*.spec
+.pytest_cache/

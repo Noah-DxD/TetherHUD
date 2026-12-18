@@ -296,7 +296,7 @@ class PresentMonFps:
         cmd = [
             self._exe_path,
             "--session_name",
-            "PcHwMonitorTelemetry",
+            "TetherHUDTelemetry",
             "--output_stdout",
             "--no_console_stats",
             "--stop_existing_session",

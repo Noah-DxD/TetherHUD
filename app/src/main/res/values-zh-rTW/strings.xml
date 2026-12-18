@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">System Telemetry</string>
+    <string name="app_name">TetherHUD</string>
     <string name="tab_dashboard">儀表板</string>
     <string name="tab_history">歷史</string>
     <string name="tab_settings">設定</string>
@@ -186,7 +186,7 @@
     <string name="notif_line_low1">1%% 低帧: %1$.0f</string>
     <string name="unknown_device">未知裝置</string>
     <string name="setup_info_title">連線到電腦</string>
-    <string name="setup_info_step1">從發布頁面下載伺服器（PcHwMonitor.exe，約 50 MB）</string>
+    <string name="setup_info_step1">從發布頁面下載伺服器（TetherHUD.exe，約 50 MB）</string>
     <string name="setup_info_step2">執行它。無需安裝</string>
     <string name="setup_info_step3">確保手機和電腦連線到相同的 Wi-Fi，然後點選「掃描 QR 碼」</string>
     <string name="setup_info_smartscreen">如果 Windows 顯示 SmartScreen 警告：更多資訊，然後仍要執行</string>

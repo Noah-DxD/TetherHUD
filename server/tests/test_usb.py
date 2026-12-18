@@ -41,7 +41,7 @@ class FakeRunner:
         if "am" in args and "start" in args:
             if serial in self.fail_launch:
                 return subprocess.CompletedProcess(command, 0, "Error: Activity class does not exist.", "")
-            return subprocess.CompletedProcess(command, 0, "Starting: Intent { cmp=com.Obscrum.pchwmonitor/.MainActivity }", "")
+            return subprocess.CompletedProcess(command, 0, "Starting: Intent { cmp=io.github.noahdxd.tetherhud/com.Obscrum.pchwmonitor.MainActivity }", "")
         raise AssertionError(f"unexpected adb command: {command}")
 
 

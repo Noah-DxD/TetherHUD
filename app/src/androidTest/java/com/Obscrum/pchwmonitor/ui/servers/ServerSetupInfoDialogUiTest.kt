@@ -124,7 +124,7 @@ class ServerSetupInfoDialogUiTest {
             val clip = clipboard.primaryClip
             assertTrue("Clipboard should contain one item", clip != null && clip.itemCount == 1)
             assertEquals(
-                "https://xeakaes.github.io/PcHWmonitor/",
+                "https://github.com/Noah-DxD/TetherHUD#usb-setup",
                 clip!!.getItemAt(0).text?.toString(),
             )
         }

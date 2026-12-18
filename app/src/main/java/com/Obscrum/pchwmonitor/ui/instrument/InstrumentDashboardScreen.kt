@@ -217,7 +217,7 @@ private fun InstrumentTopBar(
             Spacer(modifier = Modifier.width(8.dp))
             Column {
                 Text(
-                    text = "SYSTEM TELEMETRY",
+                    text = "TetherHUD",
                     color = palette.textPrimary,
                     fontFamily = InstrumentDisplayFamily,
                     fontWeight = FontWeight.SemiBold,
