@@ -73,6 +73,7 @@ class FpsInfo(BaseModel):
     displayedFps: float | None = None
     windowSeconds: float | None = None
     sampleId: int | None = None
+    streamId: int | None = None
 
 
 class StatusMessage(BaseModel):

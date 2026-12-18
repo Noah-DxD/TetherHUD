@@ -4,7 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from adapters.fps import FrameRecord, PresentMonFps, compute_frame_stats, parse_csv_record  # noqa: E402
+from adapters.fps import FrameRecord, PresentMonFps, StreamSelector, compute_frame_stats, parse_csv_record  # noqa: E402
 from adapters.simulator import Simulator  # noqa: E402
 from hub import Hub  # noqa: E402
 from schema import FpsInfo, StatusMessage  # noqa: E402
@@ -43,8 +43,7 @@ def test_complete_frame_statistics_and_nearest_rank_lows():
     assert info.stutterThresholdMs == 33.33
     assert info.stutterCount == 13
     assert abs(info.stutterPct - 1.3) < 0.001
-    assert info.graphFrameMs is not None and info.graphPeakMs is not None
-    assert info.graphPeakMs >= info.graphFrameMs
+    assert info.graphFrameMs is None and info.graphPeakMs is None
     assert info.sampleId is not None and info.windowSeconds == 30.0
 
 
@@ -63,7 +62,7 @@ def test_parse_csv_record_reads_display_pid_and_dropped():
     header = "Application,ProcessID,SwapChainAddress,Runtime,msBetweenPresents,msBetweenDisplayChange,Dropped".split(",")
     row = "game.exe,4321,0x1,DXGI,8.33,16.67,1"
     record = parse_csv_record(header, row, 12.5)
-    assert record == FrameRecord("game.exe", 12.5, 8.33, 16.67, 4321, True)
+    assert record == FrameRecord("game.exe", 12.5, 8.33, 16.67, 4321, True, "0x1")
     assert parse_csv_record(header, "bad,row", 1.0) is None
 
 
@@ -85,7 +84,7 @@ def test_stalled_presentmon_stream_stops_reporting_stale_fps():
     adapter = PresentMonFps("presentmon.exe")
     adapter._entries.append(FrameRecord("game.exe", 1.0, 16.7))
     adapter._entries.append(FrameRecord("game.exe", 1.1, 16.7))
-    assert adapter._stat(now=10.0, advance=False) is None
+    assert adapter.sample() is None
 
 
 def test_simulator_frame_stream_exposes_all_dashboard_fields():
@@ -97,6 +96,61 @@ def test_simulator_frame_stream_exposes_all_dashboard_fields():
     assert info.onePercentLow is not None and info.pointOnePercentLow is not None
     assert info.graphFrameMs is not None and info.graphPeakMs is not None
     assert info.displayedFps is not None and info.stutterThresholdMs is not None
+
+
+def feed(selector, now, pid, count, name="game.exe", chain="main", displayed=True):
+    for i in range(count):
+        selector.add(FrameRecord(name, now - (count - i) * .001, 10, 10 if displayed else None,
+                                 pid, not displayed, chain))
+
+
+def test_foreground_switch_grace_and_swap_chain_isolation():
+    selector = StreamSelector(None, 30)
+    for now in [1, 1.3, 1.5, 1.8, 2.5]:
+        feed(selector, now, 1, 20)
+        feed(selector, now, 1, 60, chain="offscreen", displayed=False)
+        feed(selector, now, 2, 40)
+        feed(selector, now, 3, 100, "Discord.exe")
+        focus = {1: 1, 1.3: 2, 1.5: 3, 1.8: 2, 2.5: 2}[now]
+        selected = selector.choose(now, focus)
+        assert {f.swap_chain for f in selected} == {"main"}
+        assert {f.process_id for f in selected} == {2 if now == 2.5 else 1}
+    feed(selector, 3.6, 4, 20, "emulator.exe")
+    assert selector.choose(3.6, 4)[-1].application == "emulator.exe"
+    assert selector.choose(4.7, 4) is None
+
+
+def test_manual_browser_and_expired_display_cadence():
+    selector = StreamSelector("Chrome.exe", 30)
+    feed(selector, 1, 1, 20, "chrome.exe")
+    feed(selector, 1.8, 1, 20, "chrome.exe", displayed=False)
+    feed(selector, 1.8, 2, 40)
+    stats = compute_frame_stats(selector.choose(1.8, 2), 1.8)
+    assert stats.name == "chrome.exe" and stats.displayedFps is None
+    assert stats.current == 100
+
+
+def test_slow_sensor_cannot_block_fast_frames():
+    import time
+    import json
+
+    def blocked():
+        time.sleep(.35)
+        return StatusMessage(timestamp=1)
+
+    async def run():
+        ws = FakeWs()
+        hub = Hub(blocked, frame_sample=lambda: FpsInfo(current=60), frame_interval_ms=50)
+        hub.register(ws)
+        task = asyncio.create_task(hub.tick_forever())
+        await asyncio.sleep(.65)
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        kinds = [json.loads(p)["type"] for p in ws.sent]
+        assert kinds.index("status") >= 3
+        assert kinds.count("frame") >= 9
+
+    asyncio.run(run())
 
 
 class FakeWs:

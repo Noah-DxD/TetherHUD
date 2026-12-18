@@ -2,6 +2,7 @@ import math
 import platform
 import random
 import time
+import threading
 from collections import deque
 
 from adapters.fps import FrameRecord, compute_frame_stats
@@ -26,13 +27,18 @@ class Simulator:
         self._frames: deque[FrameRecord] = deque(maxlen=60000)
         self._frame_clock = time.monotonic()
         self._last_frame_sample: float | None = None
+        self._frame_lock = threading.Lock()
+        self._latest = None
+        self._frame_start = self._frame_clock
 
     def _advance_frames(self, now: float) -> None:
+        while self._frames and self._frames[0].timestamp < now - 30:
+            self._frames.popleft()
         if now - self._frame_clock > 5.0:
             self._frames.clear()
             self._frame_clock = now
         while len(self._frames) < 2 or self._frame_clock <= now:
-            t = self._frame_clock - self._start
+            t = self._frame_clock - self._frame_start
             cadence = 118.0 + 30.0 * math.sin(t / 19.0) + 9.0 * math.sin(t / 2.7)
             frame_ms = 1000.0 / clamp(cadence, 55.0, 190.0)
             # A deterministic short hitch every few seconds keeps the simulator
@@ -54,12 +60,17 @@ class Simulator:
             self._frame_clock += frame_ms / 1000.0
 
     def sample_frame(self, advance: bool = True) -> FpsInfo | None:
+        with self._frame_lock:
+            return self._sample_frame(advance)
+
+    def _sample_frame(self, advance: bool):
         now = time.monotonic()
+        if not advance and self._latest and now - self._frame_clock < 0.5:
+            return self._latest
         self._advance_frames(now)
         previous = self._last_frame_sample
         info = compute_frame_stats(
-            list(self._frames),
-            now,
+            self._frames, now, single_stream=True,
             window_s=30.0,
             recent_s=0.5,
             sample_since=previous,
@@ -67,6 +78,7 @@ class Simulator:
         )
         if advance and info is not None:
             self._last_frame_sample = now
+        self._latest = info
         return info
 
     def sample(self) -> StatusMessage:
