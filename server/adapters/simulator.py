@@ -2,7 +2,9 @@ import math
 import platform
 import random
 import time
+from collections import deque
 
+from adapters.fps import FrameRecord, compute_frame_stats
 from schema import CpuInfo, DiskInfo, FanInfo, FpsInfo, GpuInfo, NetInfo, PcInfo, RamInfo, StatusMessage
 
 CPU_NAMES = ["Intel Core i7-13700K", "AMD Ryzen 7 7800X3D", "Intel Core i5-13600K"]
@@ -21,6 +23,51 @@ class Simulator:
         self.pc_name = platform.node() or "SIM-PC"
         self._cpu_name = self._rng.choice(CPU_NAMES)
         self._gpu = self._rng.choice(GPU_PROFILES)
+        self._frames: deque[FrameRecord] = deque(maxlen=60000)
+        self._frame_clock = time.monotonic()
+        self._last_frame_sample: float | None = None
+
+    def _advance_frames(self, now: float) -> None:
+        if now - self._frame_clock > 5.0:
+            self._frames.clear()
+            self._frame_clock = now
+        while len(self._frames) < 2 or self._frame_clock <= now:
+            t = self._frame_clock - self._start
+            cadence = 118.0 + 30.0 * math.sin(t / 19.0) + 9.0 * math.sin(t / 2.7)
+            frame_ms = 1000.0 / clamp(cadence, 55.0, 190.0)
+            # A deterministic short hitch every few seconds keeps the simulator
+            # useful for validating graph spikes and low-percentile statistics.
+            slot = int(self._frame_clock * 1000.0) % 4200
+            if slot < 95:
+                frame_ms *= 2.35
+            elif slot < 190:
+                frame_ms *= 0.88
+            ts = self._frame_clock
+            self._frames.append(
+                FrameRecord(
+                    application="simulation.exe",
+                    timestamp=ts,
+                    frame_time_ms=frame_ms,
+                    display_time_ms=frame_ms * 1.015,
+                )
+            )
+            self._frame_clock += frame_ms / 1000.0
+
+    def sample_frame(self, advance: bool = True) -> FpsInfo | None:
+        now = time.monotonic()
+        self._advance_frames(now)
+        previous = self._last_frame_sample
+        info = compute_frame_stats(
+            list(self._frames),
+            now,
+            window_s=30.0,
+            recent_s=0.5,
+            sample_since=previous,
+            sample_interval_s=0.1,
+        )
+        if advance and info is not None:
+            self._last_frame_sample = now
+        return info
 
     def sample(self) -> StatusMessage:
         t = time.time() - self._start
@@ -83,12 +130,7 @@ class Simulator:
             FanInfo(label="CPU Fan", rpm=round(clamp(900 + cpu_usage * 8 + r.uniform(-50, 50), 600, 2200), 0)),
             FanInfo(label="Case Fan", rpm=round(clamp(700 + cpu_usage * 4 + r.uniform(-40, 40), 500, 1600), 0)),
         ]
-        fps = FpsInfo(
-            name="game.exe",
-            current=round(clamp(60 + 70 * (0.5 + 0.5 * math.sin(t / 25.0)) + r.uniform(-8, 8), 30, 240), 1),
-            avg=round(clamp(85 + r.uniform(-5, 5), 30, 240), 1),
-            onePercentLow=round(clamp(60 + r.uniform(-10, 10), 30, 200), 1),
-        )
+        fps = self.sample_frame(advance=False)
         pc = PcInfo(name=self.pc_name, os=platform.system(), source="simulator")
         return StatusMessage(
             timestamp=int(time.time()), pc=pc, cpu=cpu, gpu=gpu, igpu=igpu, ram=ram, disk=disk, net=net, fans=fans, fps=fps

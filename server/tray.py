@@ -318,9 +318,30 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
     icon.run()
 
 
-def _serve_in_thread(app: FastAPI, port: int, stop_event: threading.Event, ssl_cert: str | None = None, ssl_key: str | None = None) -> None:
+def _serve_in_thread(
+    app: FastAPI,
+    port: int,
+    stop_event: threading.Event,
+    ssl_cert: str | None = None,
+    ssl_key: str | None = None,
+    *,
+    host: str = "127.0.0.1",
+    wifi_fallback: bool = False,
+    usb_supervisor=None,
+) -> None:
     try:
-        asyncio.run(_run_forever(app, port, stop_event, ssl_cert=ssl_cert, ssl_key=ssl_key))
+        asyncio.run(
+            _run_forever(
+                app,
+                port,
+                stop_event,
+                ssl_cert=ssl_cert,
+                ssl_key=ssl_key,
+                host=host,
+                wifi_fallback=wifi_fallback,
+                usb_supervisor=usb_supervisor,
+            )
+        )
     except asyncio.CancelledError:
         pass
     finally:
@@ -333,9 +354,21 @@ def _run_with_tray(
     ssl_cert: str | None = None,
     ssl_key: str | None = None,
     tunnel_manager: TunnelManager | None = None,
+    host: str = "127.0.0.1",
+    wifi_fallback: bool = False,
+    usb_supervisor=None,
 ) -> None:
     stop_event = threading.Event()
-    thread = threading.Thread(target=_serve_in_thread, args=(app, port, stop_event, ssl_cert, ssl_key), daemon=True)
+    thread = threading.Thread(
+        target=_serve_in_thread,
+        args=(app, port, stop_event, ssl_cert, ssl_key),
+        kwargs={
+            "host": host,
+            "wifi_fallback": wifi_fallback,
+            "usb_supervisor": usb_supervisor,
+        },
+        daemon=True,
+    )
     thread.start()
     tunnel = tunnel_manager if tunnel_manager is not None else TunnelManager()
     _run_tray(stop_event, token=app.state.token, port=port, tunnel=tunnel)

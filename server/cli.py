@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import atexit
 import logging
 import os
 import secrets
@@ -11,6 +12,7 @@ from pathlib import Path
 from app import _run_forever, build_app
 from tray import _run_with_tray
 from tunnel import TunnelManager
+from adb_reverse import AdbReverseSupervisor, find_adb
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 logger = logging.getLogger("pchw.cli")
@@ -46,10 +48,36 @@ def main() -> None:
     _redirect_noconsole_streams()
     parser = argparse.ArgumentParser(description="PC HW Monitor bridge server")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--host", default=None, help="bind address (default: 127.0.0.1 for USB-only mode)")
+    parser.add_argument("--wifi-fallback", action="store_true", help="opt in to LAN/Wi-Fi access on 0.0.0.0 and discovery broadcasts")
+    parser.add_argument("--usb", dest="usb", action="store_true", default=True, help="supervise ADB reverse mappings (default)")
+    parser.add_argument("--no-usb", dest="usb", action="store_false", help="disable the ADB reverse supervisor")
+    parser.add_argument("--no-launch", action="store_true", help="keep ADB reverse active but do not launch the Android app")
+    parser.add_argument("--adb", default=None, help="explicit path to adb(.exe)")
+    default_adb_port = 5037
+    try:
+        env_adb_port = int(os.environ.get("ANDROID_ADB_SERVER_PORT", "5037"))
+        if 1 <= env_adb_port <= 65535:
+            default_adb_port = env_adb_port
+    except ValueError:
+        pass
+    parser.add_argument("--adb-port", type=int, default=default_adb_port, help="existing ADB server TCP port (default: ANDROID_ADB_SERVER_PORT or 5037)")
+    parser.add_argument(
+        "--adb-serial",
+        "--target-serial",
+        dest="adb_serials",
+        action="append",
+        default=[],
+        help="restrict USB supervision to this device serial; repeat for multiple devices",
+    )
+    parser.add_argument("--reverse-refresh", type=float, default=15.0, help="seconds between mapping health refreshes; 0 disables refresh")
+    parser.add_argument("--poll-interval", type=float, default=1.0, help="tracker retry check interval in seconds")
     parser.add_argument("--simulate", action="store_true", help="generate fake data instead of reading hardware")
     parser.add_argument("--source", choices=["auto", "http", "lib"], default="auto", help="data source: auto | http (LibreHardwareMonitor remote web server) | lib (embedded LibreHardwareMonitorLib)")
     parser.add_argument("--lhm-url", default="http://127.0.0.1:8085/data.json")
     parser.add_argument("--interval", type=int, default=1000, help="broadcast interval in ms")
+    parser.add_argument("--frame-interval", type=int, default=100, help="FPS/frame telemetry interval in ms (50-200 recommended)")
+    parser.add_argument("--fps-window", type=float, default=30.0, help="rolling FPS statistics window in seconds")
     parser.add_argument("--fps-process", default=None, help="process name to measure FPS for (empty = auto)")
     parser.add_argument("--token", default=None, help="require clients to authenticate with this token")
     parser.add_argument("--ssl-cert", default=None, help="path to PEM certificate file for WSS, or 'auto' for self-signed")
@@ -58,6 +86,8 @@ def main() -> None:
                         help="start a Cloudflare Tunnel. Use 'quick' for temporary URL, or provide a tunnel name for persistent URL")
     parser.add_argument("--tunnel-hostname", default=None, help="public hostname for a named tunnel (falls back to saved tunnel config)")
     args = parser.parse_args()
+    if not 1 <= args.adb_port <= 65535:
+        parser.error("--adb-port must be between 1 and 65535")
 
     # Always require auth: auto-generate if not provided
     token = args.token if args.token else secrets.token_urlsafe(16)
@@ -119,14 +149,55 @@ def main() -> None:
             print(f"  Add this to the Android app when prompted to trust the certificate\n")
         except Exception as e:
             logger.warning("could not compute SPKI pin: %s", e)
-        import atexit
         atexit.register(lambda: _cleanup_cert(ssl_cert, ssl_key))
 
-    app = build_app(simulate=args.simulate, lhm_url=args.lhm_url, interval_ms=args.interval, source=args.source, fps_process=args.fps_process, token=token)
+    interval_ms = max(250, int(args.interval))
+    frame_interval_ms = min(500, max(50, int(args.frame_interval)))
+    bind_host = args.host or ("0.0.0.0" if args.wifi_fallback else "127.0.0.1")
+    wifi_fallback = args.wifi_fallback or bind_host not in ("127.0.0.1", "localhost", "::1")
+    app = build_app(
+        simulate=args.simulate,
+        lhm_url=args.lhm_url,
+        interval_ms=interval_ms,
+        frame_interval_ms=frame_interval_ms,
+        fps_window_s=max(5.0, float(args.fps_window)),
+        source=args.source,
+        fps_process=args.fps_process,
+        token=token,
+    )
+    usb_supervisor = None
+    if args.usb:
+        resolved_adb = find_adb(args.adb)
+        usb_supervisor = AdbReverseSupervisor(
+            args.port,
+            token=token,
+            adb_path=resolved_adb,
+            adb_port=args.adb_port,
+            target_serials=tuple(args.adb_serials or ()),
+            poll_interval_s=args.poll_interval,
+            reverse_refresh_s=args.reverse_refresh,
+            launch_app=not args.no_launch,
+        )
+        atexit.register(usb_supervisor.stop)
+        if resolved_adb is None:
+            logger.warning("adb not found; USB-only server will listen on %s:%d without automatic forwarding", bind_host, args.port)
+        else:
+            targets = ", ".join(args.adb_serials or ()) or "all authorized devices"
+            logger.info(
+                "USB supervisor enabled with %s on ADB server port %d (targets: %s; app launch=%s)",
+                resolved_adb,
+                args.adb_port,
+                targets,
+                not args.no_launch,
+            )
     if args.simulate:
-        logger.info("running in SIMULATION mode on 0.0.0.0:%d", args.port)
+        logger.info("running in SIMULATION mode on %s:%d", bind_host, args.port)
     else:
-        logger.info("running with source=%s on 0.0.0.0:%d (auth required)", args.source, args.port)
+        logger.info("running with source=%s on %s:%d (auth required)", args.source, bind_host, args.port)
+    if wifi_fallback:
+        logger.info("Wi-Fi fallback enabled: LAN binding and discovery broadcasts are active")
+    else:
+        logger.info("USB-only binding: localhost only, no LAN discovery broadcasts")
 
     # Cloudflare Tunnel — one shared manager (also handed to the tray)
     manager = TunnelManager(
@@ -148,12 +219,24 @@ def main() -> None:
         sys.exit(1)
 
     if getattr(sys, "frozen", False) and not args.simulate:
-        _run_with_tray(app, args.port, ssl_cert=ssl_cert, ssl_key=ssl_key, tunnel_manager=manager)
+        _run_with_tray(
+            app,
+            args.port,
+            ssl_cert=ssl_cert,
+            ssl_key=ssl_key,
+            tunnel_manager=manager,
+            host=bind_host,
+            wifi_fallback=wifi_fallback,
+            usb_supervisor=usb_supervisor,
+        )
     else:
         scheme = "wss" if ssl_cert else "ws"
         print(f"\n{'='*50}")
         print(f"  ACCESS TOKEN: {token}")
         print(f"  Enter this in the Android app's Access Key field")
+        print(f"  USB: ws://127.0.0.1:{args.port}/ws (ADB reverse prepared automatically)")
+        if wifi_fallback:
+            print(f"  WI-FI FALLBACK: enabled on {bind_host}:{args.port}")
         if ssl_cert:
             print(f"  SSL: enabled ({scheme}://)")
         if manager.url:
@@ -161,7 +244,17 @@ def main() -> None:
         elif args.tunnel is not None:
             print(f"  TUNNEL: starting... check tray icon or logs")
         print(f"{'='*50}\n")
-        asyncio.run(_run_forever(app, args.port, ssl_cert=ssl_cert, ssl_key=ssl_key))
+        asyncio.run(
+            _run_forever(
+                app,
+                args.port,
+                ssl_cert=ssl_cert,
+                ssl_key=ssl_key,
+                host=bind_host,
+                wifi_fallback=wifi_fallback,
+                usb_supervisor=usb_supervisor,
+            )
+        )
 
     manager.stop()
 

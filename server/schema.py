@@ -55,7 +55,24 @@ class FpsInfo(BaseModel):
     name: str | None = None
     current: float | None = None
     avg: float | None = None
+    min: float | None = None
+    max: float | None = None
     onePercentLow: float | None = None
+    pointOnePercentLow: float | None = None
+    frameTimeMs: float | None = None
+    frameTimePeakMs: float | None = None
+    graphFrameMs: float | None = None
+    graphPeakMs: float | None = None
+    frameTimeP50Ms: float | None = None
+    frameTimeP95Ms: float | None = None
+    frameTimeP99Ms: float | None = None
+    frameTimeP999Ms: float | None = None
+    stutterPct: float | None = None
+    stutterCount: int | None = None
+    stutterThresholdMs: float | None = None
+    displayedFps: float | None = None
+    windowSeconds: float | None = None
+    sampleId: int | None = None
 
 
 class StatusMessage(BaseModel):
@@ -74,9 +91,19 @@ class StatusMessage(BaseModel):
     fps: FpsInfo | None = None
 
 
+class FrameMessage(BaseModel):
+    """High-frequency frame telemetry, separate from slow hardware sampling."""
+
+    type: str = "frame"
+    timestamp: int
+    fps: FpsInfo
+
+
 class WelcomeMessage(BaseModel):
     type: str = "welcome"
     intervalMs: int
+    frameIntervalMs: int = 100
+    protocolVersion: int = 2
     serverName: str
     source: str
     pcName: str | None = None

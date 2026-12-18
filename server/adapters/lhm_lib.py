@@ -10,7 +10,7 @@ import math
 from schema import CpuInfo, FanInfo, GpuInfo, PcInfo, RamInfo, StatusMessage
 
 logger = logging.getLogger("pchw.lhm_lib")
-from adapters.lhm import _clock_max, _find, _find_first, _loads
+from adapters.lhm import _clock_max, _find, _find_first, _loads, _positive
 
 
 def _safe(val):
@@ -23,7 +23,11 @@ def _default_lib_dir() -> str:
         return meipass
     if os.environ.get("LHMDIR"):
         return os.environ["LHMDIR"]
-    return str(Path(__file__).resolve().parent.parent)
+    server_dir = Path(__file__).resolve().parent.parent
+    vendor_dir = server_dir / "vendor"
+    if (vendor_dir / "LibreHardwareMonitorLib.dll").exists():
+        return str(vendor_dir)
+    return str(server_dir)
 
 
 # -- pythonnet + LibreHardwareMonitorLib in-process reading --
@@ -112,9 +116,9 @@ class LhmLibAdapter:
         return CpuInfo(
             name=node.Name,
             usagePct=_safe(_find(sensors, ("Load",), "cpu total")),
-            tempC=_safe(_find_first(sensors, ("Temperature",), "cpu package", "core max")),
-            clockMhz=_safe(_find_first(sensors, ("Clock",), "core max") or _clock_max(sensors)),
-            powerW=_safe(_find_first(sensors, ("Power",), "cpu package", "cpu total power")),
+            tempC=_safe(_positive(_find_first(sensors, ("Temperature",), "cpu package", "core max", "core (tctl/tdie)", "tctl/tdie", "package"))),
+            clockMhz=_safe(_positive(_find_first(sensors, ("Clock",), "core max") or _clock_max(sensors))),
+            powerW=_safe(_positive(_find_first(sensors, ("Power",), "cpu package", "cpu total power", "package"))),
             loads=_loads(sensors),
         )
 
@@ -123,13 +127,13 @@ class LhmLibAdapter:
         return GpuInfo(
             name=node.Name,
             usagePct=_safe(_find(sensors, ("Load",), "gpu core")),
-            tempC=_safe(_find(sensors, ("Temperature",), "gpu core")),
-            hotspotC=_safe(_find(sensors, ("Temperature",), "gpu hot spot")),
+            tempC=_safe(_positive(_find(sensors, ("Temperature",), "gpu core"))),
+            hotspotC=_safe(_positive(_find_first(sensors, ("Temperature",), "gpu hot spot", "gpu hotspot"))),
             vramUsedMb=_safe(_find(sensors, ("SmallData",), "gpu memory used")),
             vramTotalMb=_safe(_find(sensors, ("SmallData",), "gpu memory total")),
-            coreClockMhz=_safe(_find(sensors, ("Clock",), "gpu core")),
-            memClockMhz=_safe(_find(sensors, ("Clock",), "gpu memory")),
-            powerW=_safe(_find_first(sensors, ("Power",), "gpu total power", "gpu power", "gpu package")),
+            coreClockMhz=_safe(_positive(_find(sensors, ("Clock",), "gpu core"))),
+            memClockMhz=_safe(_positive(_find(sensors, ("Clock",), "gpu memory"))),
+            powerW=_safe(_positive(_find_first(sensors, ("Power",), "gpu total power", "gpu power", "gpu package"))),
         )
 
     def _parse_ram(self, node) -> RamInfo:

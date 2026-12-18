@@ -1,4 +1,5 @@
 import logging
+import math
 import platform
 import re
 import time
@@ -21,6 +22,11 @@ def _num(value) -> float | None:
         if match:
             return float(match.group().replace(",", "."))
     return None
+
+
+def _positive(value: float | None) -> float | None:
+    """Reject uninitialised zero/negative thermal, clock, and power readings."""
+    return value if value is not None and math.isfinite(value) and value > 0 else None
 
 
 def _hardware_nodes(root: dict) -> list[dict]:
@@ -101,9 +107,9 @@ def _clock_max(sensors: list[dict]) -> float | None:
         if _sensor_type(sensor) != "Clock":
             continue
         text = str(sensor.get("Text", "")).lower()
-        if "p-core" in text or "e-core" in text:
+        if "p-core" in text or "e-core" in text or "core #" in text:
             value = _num(sensor.get("Value"))
-            if value is not None:
+            if value is not None and math.isfinite(value) and value > 0:
                 values.append(value)
     return max(values) if values else None
 
@@ -163,9 +169,9 @@ class LhmAdapter:
         return CpuInfo(
             name=node.get("Text"),
             usagePct=_find(sensors, ("Load",), "cpu total"),
-            tempC=_find_first(sensors, ("Temperature",), "cpu package", "core max"),
-            clockMhz=_find_first(sensors, ("Clock",), "core max") or _clock_max(sensors),
-            powerW=_find_first(sensors, ("Power",), "cpu package", "cpu total power"),
+            tempC=_positive(_find_first(sensors, ("Temperature",), "cpu package", "core max", "core (tctl/tdie)", "tctl/tdie", "package")),
+            clockMhz=_positive(_find_first(sensors, ("Clock",), "core max") or _clock_max(sensors)),
+            powerW=_positive(_find_first(sensors, ("Power",), "cpu package", "cpu total power", "package")),
             loads=_loads(sensors),
         )
 
@@ -174,13 +180,13 @@ class LhmAdapter:
         return GpuInfo(
             name=node.get("Text"),
             usagePct=_find(sensors, ("Load",), "gpu core"),
-            tempC=_find(sensors, ("Temperature",), "gpu core"),
-            hotspotC=_find(sensors, ("Temperature",), "gpu hot spot"),
+            tempC=_positive(_find(sensors, ("Temperature",), "gpu core")),
+            hotspotC=_positive(_find_first(sensors, ("Temperature",), "gpu hot spot", "gpu hotspot")),
             vramUsedMb=_find(sensors, ("SmallData",), "gpu memory used"),
             vramTotalMb=_find(sensors, ("SmallData",), "gpu memory total"),
-            coreClockMhz=_find(sensors, ("Clock",), "gpu core"),
-            memClockMhz=_find(sensors, ("Clock",), "gpu memory"),
-            powerW=_find_first(sensors, ("Power",), "gpu total power", "gpu power", "gpu package"),
+            coreClockMhz=_positive(_find(sensors, ("Clock",), "gpu core")),
+            memClockMhz=_positive(_find(sensors, ("Clock",), "gpu memory")),
+            powerW=_positive(_find_first(sensors, ("Power",), "gpu total power", "gpu power", "gpu package")),
         )
 
     def _parse_ram(self, node: dict) -> RamInfo:

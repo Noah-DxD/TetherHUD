@@ -84,3 +84,25 @@ def test_ws_with_token_times_out_without_auth():
             with client.websocket_connect("/ws") as ws:
                 ws.receive_json()
         assert excinfo.value.code == 1008
+
+
+def test_ws_protocol_v2_advertises_frame_stream_and_answers_ping():
+    app = build_app(simulate=True, interval_ms=1000, frame_interval_ms=100)
+    with TestClient(app) as client:
+        with client.websocket_connect("/ws") as ws:
+            welcome = ws.receive_json()
+            assert welcome["type"] == "welcome"
+            assert welcome["protocolVersion"] == 2
+            assert welcome["frameIntervalMs"] == 100
+            assert welcome["intervalMs"] == 1000
+            ws.send_json({"type": "ping", "id": 987654321})
+            assert ws.receive_json() == {"type": "pong", "id": 987654321}
+
+
+def test_health_reports_usb_first_binding_metadata():
+    app = build_app(simulate=True)
+    with TestClient(app) as client:
+        health = client.get("/health").json()
+        assert health["protocolVersion"] == 2
+        assert health["bindHost"] == "127.0.0.1"
+        assert health["wifiFallback"] is False
