@@ -1,6 +1,7 @@
 package com.Obscrum.pchwmonitor.data.network
 
 import com.Obscrum.pchwmonitor.data.AppError
+import com.Obscrum.pchwmonitor.domain.model.FrameMessage
 import com.Obscrum.pchwmonitor.domain.model.SystemStatus
 import com.Obscrum.pchwmonitor.domain.model.WelcomeInfo
 import com.Obscrum.pchwmonitor.domain.model.WsMessage
@@ -21,6 +22,18 @@ object StatusParser {
                 "status" -> {
                     val status = json.decodeFromString(SystemStatus.serializer(), raw)
                     WsMessage.Status(status.copy(timestamp = status.timestamp * 1000L))
+                }
+                "frame" -> {
+                    val frame = json.decodeFromString(FrameMessage.serializer(), raw)
+                    WsMessage.Frame(
+                        timestampMs = frame.timestamp * 1000L,
+                        fps = frame.fps,
+                    )
+                }
+                "pong" -> {
+                    val id = json.parseToJsonElement(raw).jsonObject["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                        ?: return WsMessage.ParseFailure(raw, "pong missing id")
+                    WsMessage.Pong(id)
                 }
                 else -> WsMessage.ParseFailure(
                     raw,

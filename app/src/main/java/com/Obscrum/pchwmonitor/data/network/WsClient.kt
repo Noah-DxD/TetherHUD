@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.StateFlow
 interface WsClient {
     val messages: SharedFlow<WsMessage>
     val connectionState: StateFlow<ConnectionState>
+    val latencyMs: StateFlow<Long?>
     fun connect(url: String, token: String? = null)
     fun disconnect()
 }

@@ -239,6 +239,11 @@ class ConnectionPolicyTest {
         assertFalse(requiresPlaintextConsent(plain, consentGranted = true))
         assertFalse(requiresPlaintextConsent(tls, consentGranted = false))
         assertFalse(requiresPlaintextConsent(noToken, consentGranted = false))
+        // ADB reverse reaches a loopback socket on the phone; consent remains
+        // required for remote plaintext endpoints.
+        val loopback = plain.copy(ip = "127.0.0.1")
+        assertFalse(requiresPlaintextConsent(loopback, consentGranted = false))
+        assertFalse(isInsecureConnection(ConnectionState.CONNECTED, loopback))
     }
 
     @Test

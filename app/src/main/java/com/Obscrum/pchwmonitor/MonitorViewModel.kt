@@ -108,6 +108,9 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
     private val _activeConnection = MutableStateFlow<ConnectionState?>(ConnectionState.DISCONNECTED)
     val activeConnection: StateFlow<ConnectionState?> = _activeConnection.asStateFlow()
 
+    private val _activeLatencyMs = MutableStateFlow<Long?>(null)
+    val activeLatencyMs: StateFlow<Long?> = _activeLatencyMs.asStateFlow()
+
     private val _lastError = MutableStateFlow<AppError?>(null)
     val lastError: StateFlow<AppError?> = _lastError.asStateFlow()
 
@@ -214,14 +217,23 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
         activeCollectJobs.clear()
         _pendingCertHash.value = null
         _insecureConnection.value = false
+        _activeLatencyMs.value = null
         val activeId = _activeServerId.value
         if (activeId == null) {
             _activeStatus.value = null
             _activeConnection.value = null
             _lastError.value = null
+            _activeLatencyMs.value = null
             return
         }
-        val ctrl = _controllers[activeId] ?: return
+        val ctrl = _controllers[activeId]
+        if (ctrl == null) {
+            _activeStatus.value = null
+            _activeConnection.value = null
+            _lastError.value = null
+            _activeLatencyMs.value = null
+            return
+        }
         activeCollectJobs += viewModelScope.launch {
             ctrl.status.collect {
                 _activeStatus.value = it
@@ -238,6 +250,7 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
             }
         }
         activeCollectJobs += viewModelScope.launch { ctrl.lastError.collect { _lastError.value = it } }
+        activeCollectJobs += viewModelScope.launch { ctrl.latency.collect { _activeLatencyMs.value = it } }
         activeCollectJobs += viewModelScope.launch {
             ctrl.certHash.collect { hash ->
                 if (hash != null) _pendingCertHash.value = hash
@@ -247,6 +260,8 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun setActiveServer(id: String) {
         _activeServerId.value = id
+        _activeStatus.value = null
+        _activeLatencyMs.value = null
         viewModelScope.launch { settingsStore.setActiveServerId(id) }
         val serverName = settings.value.servers.find { it.id == id }?.name
         MonitorNotificationService.updateServerName(serverName)
@@ -255,6 +270,23 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
 
     fun addServer(server: ServerConfig) {
         viewModelScope.launch { settingsStore.addServer(server) }
+    }
+
+    /** Managed profile injected by the Windows ADB supervisor when the USB link comes up. */
+    fun applyUsbBootstrap(port: Int, token: String?) {
+        val safePort = port.takeIf { it in 1..65535 } ?: 8765
+        val usb = ServerConfig(
+            id = USB_DIRECT_SERVER_ID,
+            name = "USB Direct",
+            ip = "127.0.0.1",
+            port = safePort,
+            token = token?.takeIf { it.isNotBlank() },
+            useTls = false,
+        )
+        viewModelScope.launch {
+            settingsStore.upsertServer(usb)
+            _activeServerId.value = usb.id
+        }
     }
 
     fun removeServer(id: String) {
@@ -344,6 +376,19 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settingsStore.setDashboardLayout(layout) }
     }
 
+    fun setInstrumentTheme(id: String) { viewModelScope.launch { settingsStore.setInstrumentThemeId(id) } }
+    fun setTemperatureUnit(unit: String) { viewModelScope.launch { settingsStore.setTemperatureUnit(unit) } }
+    fun setGraphHistorySeconds(seconds: Int) { viewModelScope.launch { settingsStore.setGraphHistorySeconds(seconds) } }
+    fun setKeepScreenOn(enabled: Boolean) { viewModelScope.launch { settingsStore.setKeepScreenOn(enabled) } }
+    fun setScreenBrightness(value: Float) { viewModelScope.launch { settingsStore.setScreenBrightness(value) } }
+    fun setIdleDimEnabled(enabled: Boolean) { viewModelScope.launch { settingsStore.setIdleDimEnabled(enabled) } }
+    fun setBurnInMitigation(enabled: Boolean) { viewModelScope.launch { settingsStore.setBurnInMitigation(enabled) } }
+    fun setTargetFrameRate(value: Int) { viewModelScope.launch { settingsStore.setTargetFrameRate(value) } }
+    fun setGpuAccentHex(value: String?) { viewModelScope.launch { settingsStore.setGpuAccentHex(value) } }
+    fun setCpuAccentHex(value: String?) { viewModelScope.launch { settingsStore.setCpuAccentHex(value) } }
+    fun setShowCoreLoads(enabled: Boolean) { viewModelScope.launch { settingsStore.setShowCoreLoads(enabled) } }
+    fun setShowStorageNetwork(enabled: Boolean) { viewModelScope.launch { settingsStore.setShowStorageNetwork(enabled) } }
+
     // Custom Background methods
     fun setCustomBackgroundEnabled(enabled: Boolean) {
         viewModelScope.launch {
@@ -387,5 +432,9 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
             val bitmap = CustomBackgroundManager.loadBitmap(context)
             _customBackgroundBitmap.value = bitmap
         }
+    }
+
+    companion object {
+        const val USB_DIRECT_SERVER_ID = "usb-direct"
     }
 }

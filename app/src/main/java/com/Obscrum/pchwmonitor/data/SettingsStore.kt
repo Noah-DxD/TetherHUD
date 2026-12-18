@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.Obscrum.pchwmonitor.ui.dashboard.DashboardLayout
@@ -34,6 +35,18 @@ data class AppSettings(
     val backgroundConnectAll: Boolean = false,
     val setupInfoShown: Boolean = false,
     val plaintextConsent: Boolean = false,
+    val instrumentThemeId: String = "obsidian",
+    val temperatureUnit: String = "C",
+    val graphHistorySeconds: Int = 30,
+    val keepScreenOn: Boolean = true,
+    val screenBrightness: Float = 0.85f,
+    val idleDimEnabled: Boolean = true,
+    val burnInMitigation: Boolean = true,
+    val targetFrameRate: Int = 60,
+    val gpuAccentHex: String? = null,
+    val cpuAccentHex: String? = null,
+    val showCoreLoads: Boolean = true,
+    val showStorageNetwork: Boolean = false,
 )
 
 class SettingsStore(private val dataStore: DataStore<Preferences>) {
@@ -54,6 +67,18 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
     private val keyBackgroundConnectAll = stringPreferencesKey("background_connect_all")
     private val keySetupInfoShown = booleanPreferencesKey("setup_info_shown")
     private val keyPlaintextConsent = booleanPreferencesKey("plaintext_consent")
+    private val keyInstrumentTheme = stringPreferencesKey("instrument_theme")
+    private val keyTemperatureUnit = stringPreferencesKey("temperature_unit")
+    private val keyGraphHistory = intPreferencesKey("graph_history_seconds")
+    private val keyKeepScreenOn = booleanPreferencesKey("keep_screen_on")
+    private val keyScreenBrightness = floatPreferencesKey("screen_brightness")
+    private val keyIdleDimEnabled = booleanPreferencesKey("idle_dim_enabled")
+    private val keyBurnInMitigation = booleanPreferencesKey("burn_in_mitigation")
+    private val keyTargetFrameRate = intPreferencesKey("target_frame_rate")
+    private val keyGpuAccentHex = stringPreferencesKey("gpu_accent_hex")
+    private val keyCpuAccentHex = stringPreferencesKey("cpu_accent_hex")
+    private val keyShowCoreLoads = booleanPreferencesKey("show_core_loads")
+    private val keyShowStorageNetwork = booleanPreferencesKey("show_storage_network")
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -100,6 +125,18 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             backgroundConnectAll = prefs[keyBackgroundConnectAll] == "true",
             setupInfoShown = prefs[keySetupInfoShown] ?: false,
             plaintextConsent = prefs[keyPlaintextConsent] ?: false,
+            instrumentThemeId = prefs[keyInstrumentTheme]?.takeIf { it.isNotBlank() } ?: "obsidian",
+            temperatureUnit = prefs[keyTemperatureUnit]?.takeIf { it == "F" } ?: "C",
+            graphHistorySeconds = (prefs[keyGraphHistory] ?: 30).takeIf { it in setOf(15, 30, 60, 120) } ?: 30,
+            keepScreenOn = prefs[keyKeepScreenOn] ?: true,
+            screenBrightness = (prefs[keyScreenBrightness] ?: 0.85f).coerceIn(0.05f, 1f),
+            idleDimEnabled = prefs[keyIdleDimEnabled] ?: true,
+            burnInMitigation = prefs[keyBurnInMitigation] ?: true,
+            targetFrameRate = prefs[keyTargetFrameRate]?.takeIf { it == 120 } ?: 60,
+            gpuAccentHex = prefs[keyGpuAccentHex]?.takeIf { it.isNotBlank() },
+            cpuAccentHex = prefs[keyCpuAccentHex]?.takeIf { it.isNotBlank() },
+            showCoreLoads = prefs[keyShowCoreLoads] ?: true,
+            showStorageNetwork = prefs[keyShowStorageNetwork] ?: false,
         )
     }
 
@@ -192,6 +229,58 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
         dataStore.edit { it[keyPlaintextConsent] = value }
     }
 
+    suspend fun setInstrumentThemeId(value: String) {
+        dataStore.edit { it[keyInstrumentTheme] = value.takeIf { v -> v.isNotBlank() } ?: "obsidian" }
+    }
+
+    suspend fun setTemperatureUnit(value: String) {
+        dataStore.edit { it[keyTemperatureUnit] = if (value == "F") "F" else "C" }
+    }
+
+    suspend fun setGraphHistorySeconds(value: Int) {
+        dataStore.edit { it[keyGraphHistory] = value.takeIf { v -> v in setOf(15, 30, 60, 120) } ?: 30 }
+    }
+
+    suspend fun setKeepScreenOn(value: Boolean) {
+        dataStore.edit { it[keyKeepScreenOn] = value }
+    }
+
+    suspend fun setScreenBrightness(value: Float) {
+        dataStore.edit { it[keyScreenBrightness] = value.coerceIn(0.05f, 1f) }
+    }
+
+    suspend fun setIdleDimEnabled(value: Boolean) {
+        dataStore.edit { it[keyIdleDimEnabled] = value }
+    }
+
+    suspend fun setBurnInMitigation(value: Boolean) {
+        dataStore.edit { it[keyBurnInMitigation] = value }
+    }
+
+    suspend fun setTargetFrameRate(value: Int) {
+        dataStore.edit { it[keyTargetFrameRate] = if (value == 120) 120 else 60 }
+    }
+
+    suspend fun setGpuAccentHex(value: String?) {
+        dataStore.edit { prefs ->
+            if (value.isNullOrBlank()) prefs.remove(keyGpuAccentHex) else prefs[keyGpuAccentHex] = value
+        }
+    }
+
+    suspend fun setCpuAccentHex(value: String?) {
+        dataStore.edit { prefs ->
+            if (value.isNullOrBlank()) prefs.remove(keyCpuAccentHex) else prefs[keyCpuAccentHex] = value
+        }
+    }
+
+    suspend fun setShowCoreLoads(value: Boolean) {
+        dataStore.edit { it[keyShowCoreLoads] = value }
+    }
+
+    suspend fun setShowStorageNetwork(value: Boolean) {
+        dataStore.edit { it[keyShowStorageNetwork] = value }
+    }
+
     suspend fun savePreferences(theme: ThemeMode, language: String?, chartWindowSeconds: Int, themePaletteId: String) {
         dataStore.edit { prefs ->
             prefs[keyTheme] = theme.name
@@ -228,6 +317,21 @@ class SettingsStore(private val dataStore: DataStore<Preferences>) {
             prefs.mirrorLegacy(server)
         }
     }.map { }
+
+    /** Insert or replace a managed endpoint (used by the ADB USB bootstrap). */
+    suspend fun upsertServer(server: ServerConfig) {
+        dataStore.edit { prefs ->
+            val current = decodeServers(prefs)
+            val updated = if (current.any { it.id == server.id }) {
+                current.map { if (it.id == server.id) server else it }
+            } else {
+                current + server
+            }
+            prefs[keyServersJson] = json.encodeToString(updated)
+            prefs[keyActiveServerId] = server.id
+            prefs.mirrorLegacy(server)
+        }
+    }
 
     suspend fun removeServer(id: String) {
         dataStore.edit { prefs ->

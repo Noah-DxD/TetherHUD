@@ -132,4 +132,42 @@ class StatusParserTest {
         assertNull(status.fans)
         assertNull(status.fps)
     }
+
+    @Test
+    fun parsesFrameMessageAndExtendedStatistics() {
+        val raw = """
+            {"type":"frame","timestamp":1754150012,"fps":{
+              "name":"game.exe","current":142.3,"avg":137.8,"min":91.2,"max":163.1,
+              "onePercentLow":96.4,"pointOnePercentLow":61.2,"frameTimeMs":7.03,
+              "frameTimePeakMs":19.8,"graphFrameMs":7.1,"graphPeakMs":19.8,
+              "frameTimeP50Ms":7.25,"frameTimeP99Ms":10.37,"frameTimeP999Ms":16.3,
+              "stutterPct":0.42,"stutterCount":3,"stutterThresholdMs":14.5,
+              "displayedFps":139.1,"windowSeconds":30.0,"sampleId":1754150012345
+            }}
+        """.trimIndent()
+        val frame = StatusParser.parse(raw) as WsMessage.Frame
+        assertEquals(1754150012_000L, frame.timestampMs)
+        assertEquals("game.exe", frame.fps.name)
+        assertEquals(61.2f, frame.fps.pointOnePercentLow!!, 0.001f)
+        assertEquals(19.8f, frame.fps.graphPeakMs!!, 0.001f)
+        assertEquals(0.42f, frame.fps.stutterPct!!, 0.001f)
+        assertEquals(139.1f, frame.fps.displayedFps!!, 0.001f)
+        assertEquals(1754150012345L, frame.fps.sampleId)
+    }
+
+    @Test
+    fun parsesPongForLatencyMeasurement() {
+        val pong = StatusParser.parse("""{"type":"pong","id":987654321}""") as WsMessage.Pong
+        assertEquals(987654321L, pong.id)
+        assertTrue(StatusParser.parse("""{"type":"pong"}""") is WsMessage.ParseFailure)
+    }
+
+    @Test
+    fun parsesProtocolV2WelcomeDefaultsForOlderServers() {
+        val old = StatusParser.parse("""{"type":"welcome","intervalMs":1000,"serverName":"PC","source":"simulator"}""") as WsMessage.Welcome
+        assertEquals(1, old.info.protocolVersion)
+        assertEquals(100, old.info.frameIntervalMs)
+        val current = StatusParser.parse("""{"type":"welcome","intervalMs":1000,"frameIntervalMs":100,"protocolVersion":2,"serverName":"PC","source":"simulator"}""") as WsMessage.Welcome
+        assertEquals(2, current.info.protocolVersion)
+    }
 }

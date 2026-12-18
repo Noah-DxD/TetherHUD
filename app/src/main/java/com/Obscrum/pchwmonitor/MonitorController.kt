@@ -21,6 +21,7 @@ class MonitorController(
     private val recordIntervalMs: Long = 5_000L,
 ) {
     val connection: StateFlow<ConnectionState> = client.connectionState
+    val latency: StateFlow<Long?> = client.latencyMs
 
     private val _status = MutableStateFlow<SystemStatus?>(null)
     val status: StateFlow<SystemStatus?> = _status.asStateFlow()
@@ -59,7 +60,21 @@ class MonitorController(
                             _lastError.value = message.status.error?.let { AppError.ServerMessage(it) } ?: AppError.DataUnavailable
                         }
                     }
+                    is WsMessage.Frame -> {
+                        val current = _status.value
+                        _status.value = (current ?: SystemStatus(
+                            timestamp = message.timestampMs,
+                            available = true,
+                        )).copy(
+                            timestamp = maxOf(current?.timestamp ?: 0L, message.timestampMs),
+                            available = true,
+                            error = null,
+                            fps = message.fps,
+                        )
+                        _lastError.value = null
+                    }
                     is WsMessage.Welcome -> Unit
+                    is WsMessage.Pong -> Unit
                     is WsMessage.ParseFailure -> _lastError.value = message.error ?: AppError.ServerMessage(message.reason)
                     is WsMessage.CertUntrusted -> _certHash.value = message.certHash
                 }

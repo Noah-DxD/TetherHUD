@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">PC HW Monitor</string>
+    <string name="app_name">System Telemetry</string>
     <string name="tab_dashboard">Painel</string>
     <string name="tab_history">Histórico</string>
     <string name="tab_settings">Configurações</string>

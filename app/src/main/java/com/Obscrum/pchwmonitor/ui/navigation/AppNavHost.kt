@@ -66,6 +66,8 @@ import com.Obscrum.pchwmonitor.ui.servers.ServersScreen
 import com.Obscrum.pchwmonitor.ui.theme.PaletteDefinitions
 import com.Obscrum.pchwmonitor.ui.history.HistoryMetric
 import com.Obscrum.pchwmonitor.ui.history.HistoryScreen
+import com.Obscrum.pchwmonitor.ui.instrument.InstrumentDashboardScreen
+import com.Obscrum.pchwmonitor.ui.instrument.InstrumentSettingsScreen
 import com.Obscrum.pchwmonitor.ui.settings.SettingsScreen
 import com.Obscrum.pchwmonitor.ui.resolveError
 
@@ -91,6 +93,9 @@ fun AppNavHost(viewModel: MonitorViewModel, modifier: Modifier = Modifier) {
     val windowSize = LocalWindowInfo.current.containerSize
     val landscape = windowSize.width >= windowSize.height
     var navHidden by rememberSaveable { mutableStateOf(false) }
+    val backStackEntry by navController.currentBackStackEntryAsState()
+    val currentRoute = backStackEntry?.destination?.route
+    val instrumentRoute = currentRoute == "dashboard" || currentRoute == "instrument_settings"
     LaunchedEffect(landscape) {
         if (landscape) navHidden = true
     }
@@ -98,8 +103,9 @@ fun AppNavHost(viewModel: MonitorViewModel, modifier: Modifier = Modifier) {
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             modifier = modifier,
+            containerColor = if (instrumentRoute) androidx.compose.ui.graphics.Color.Black else MaterialTheme.colorScheme.background,
             bottomBar = {
-                if (!landscape || !navHidden) {
+                if (!instrumentRoute && (!landscape || !navHidden)) {
                     NavigationBar {
                         val backStackEntry by navController.currentBackStackEntryAsState()
                         val currentDestination = backStackEntry?.destination
@@ -126,118 +132,51 @@ fun AppNavHost(viewModel: MonitorViewModel, modifier: Modifier = Modifier) {
             NavHost(
                 navController = navController,
                 startDestination = "dashboard",
-                modifier = Modifier.padding(innerPadding),
+                modifier = if (instrumentRoute) Modifier.fillMaxSize() else Modifier.padding(innerPadding),
             ) {
                 composable("dashboard") {
-                    var editMode by rememberSaveable { mutableStateOf(false) }
-                    val customBackgroundBitmap by viewModel.customBackgroundBitmap.collectAsState()
-                    val glassmorphism by viewModel.glassmorphism.collectAsState()
-                    val activeStatus by viewModel.activeStatus.collectAsState()
-                    val activeConnection by viewModel.activeConnection.collectAsState()
                     val activeServerId by viewModel.activeServerId.collectAsState()
                     val servers by viewModel.servers.collectAsState()
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        if (servers.isEmpty()) {
-                            Box(
-                                modifier = Modifier.fillMaxSize(),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                EmptyStateCta(
-                                    title = stringResource(R.string.servers_empty_title),
-                                    description = stringResource(R.string.dashboard_empty_desc),
-                                    actionLabel = stringResource(R.string.dashboard_empty_action),
-                                    onAction = { navController.navigate("servers") },
-                                )
-                            }
-                        } else {
-                            val insecure by viewModel.insecureConnection.collectAsState()
-                            if (insecure) {
-                                Surface(color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Icon(Icons.Filled.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.onErrorContainer)
-                                        Text(
-                                            text = stringResource(R.string.banner_unencrypted),
-                                            color = MaterialTheme.colorScheme.onErrorContainer,
-                                            style = MaterialTheme.typography.bodySmall,
-                                        )
-                                    }
-                                }
-                            }
-                            if (servers.size > 1) {
-                                ScrollableTabRow(
-                                    selectedTabIndex = servers.indexOfFirst { it.id == activeServerId }.coerceAtLeast(0),
-                                    modifier = Modifier.fillMaxWidth(),
-                                ) {
-                                    servers.forEach { server ->
-                                        Tab(
-                                            selected = server.id == activeServerId,
-                                            onClick = { viewModel.setActiveServer(server.id) },
-                                            text = {
-                                                Text(server.name.ifBlank { stringResource(R.string.default_server_name) })
-                                            },
-                                        )
-                                    }
-                                }
-                            }
-                            DashboardScreen(
-                                status = activeStatus,
-                                connection = activeConnection ?: ConnectionState.DISCONNECTED,
-                                chartWindowSeconds = chartWindowSeconds,
-                                layout = dashboardLayout,
-                                onLayoutChange = viewModel::setDashboardLayout,
-                                editMode = editMode,
-                                onEditModeChange = { editMode = it },
-                                labelMenuHide = stringResource(R.string.menu_hide),
-                                labelMenuPin = stringResource(R.string.menu_pin),
-                                labelMenuUnpin = stringResource(R.string.menu_unpin),
-                                labelMenuEdit = stringResource(R.string.menu_edit_layout),
-                                labelMenuFpsDetails = stringResource(R.string.fps_details_title),
-                                labelEditDone = stringResource(R.string.edit_done),
-                                labelEditCancel = stringResource(R.string.edit_cancel),
-                                labelHiddenCards = stringResource(R.string.hidden_cards),
-                                labelCardWidthHalf = stringResource(R.string.card_width_half),
-                                labelCardWidthFull = stringResource(R.string.card_width_full),
-                                labelConnecting = stringResource(R.string.connecting),
-                                labelConnected = stringResource(R.string.connected),
-                                labelDisconnected = stringResource(R.string.disconnected),
-                                labelCpu = stringResource(R.string.cpu),
-                                labelCpuTemp = stringResource(R.string.cpu_temp),
-                                labelUsage = stringResource(R.string.usage),
-                                labelClock = stringResource(R.string.core_clock),
-                                labelPower = stringResource(R.string.power),
-                                labelCores = stringResource(R.string.cores),
-                                labelGpuTemp = stringResource(R.string.gpu_temp),
-                                labelHotspot = stringResource(R.string.gpu_hotspot),
-                                labelVram = stringResource(R.string.vram),
-                                labelCoreClock = stringResource(R.string.core_clock),
-                                labelMemClock = stringResource(R.string.mem_clock),
-                                labelIntegratedGpu = stringResource(R.string.label_integrated_gpu),
-                                labelRam = stringResource(R.string.ram),
-                                labelRamUsed = stringResource(R.string.ram_used),
-                                labelNoData = stringResource(R.string.no_data),
-                                labelFps = stringResource(R.string.fps_card_title),
-                                labelFpsAvg = stringResource(R.string.fps_avg),
-                                labelFpsOnePercentLow = stringResource(R.string.fps_1pct_low),
-                                labelFpsDetails = stringResource(R.string.fps_details_title),
-                                labelFpsHint = stringResource(R.string.fps_hint),
-                                labelDisk = stringResource(R.string.disk_card_title),
-                                labelDiskRead = stringResource(R.string.disk_read),
-                                labelDiskWrite = stringResource(R.string.disk_write),
-                                labelDiskUsage = stringResource(R.string.disk_usage),
-                                labelNet = stringResource(R.string.net_card_title),
-                                labelNetDownload = stringResource(R.string.net_download),
-                                labelNetUpload = stringResource(R.string.net_upload),
-                                labelFan = stringResource(R.string.fan_card_title),
-                                labelDefaultServerName = stringResource(R.string.default_server_name),
-                                customBackgroundBitmap = customBackgroundBitmap,
-                                glassmorphism = glassmorphism,
-                            )
-                        }
-                    }
+                    val settings by viewModel.settings.collectAsState()
+                    val activeLatency by viewModel.activeLatencyMs.collectAsState()
+                    val activeServer = servers.firstOrNull { it.id == activeServerId }
+                    InstrumentDashboardScreen(
+                        status = status,
+                        connection = connection,
+                        latencyMs = activeLatency,
+                        serverConfig = activeServer,
+                        settings = settings,
+                        onOpenSettings = {
+                            navController.navigate("instrument_settings") { launchSingleTop = true }
+                        },
+                    )
+                }
+                composable("instrument_settings") {
+                    val settings by viewModel.settings.collectAsState()
+                    val servers by viewModel.servers.collectAsState()
+                    val activeServerId by viewModel.activeServerId.collectAsState()
+                    val activeLatency by viewModel.activeLatencyMs.collectAsState()
+                    InstrumentSettingsScreen(
+                        settings = settings,
+                        servers = servers,
+                        activeServerId = activeServerId,
+                        connection = connection,
+                        latencyMs = activeLatency,
+                        onBack = { navController.popBackStack() },
+                        onManageLinks = { navController.navigate("servers") },
+                        onTheme = viewModel::setInstrumentTheme,
+                        onTemperatureUnit = viewModel::setTemperatureUnit,
+                        onGraphHistory = viewModel::setGraphHistorySeconds,
+                        onGpuAccent = viewModel::setGpuAccentHex,
+                        onCpuAccent = viewModel::setCpuAccentHex,
+                        onKeepScreenOn = viewModel::setKeepScreenOn,
+                        onBrightness = viewModel::setScreenBrightness,
+                        onIdleDim = viewModel::setIdleDimEnabled,
+                        onBurnInMitigation = viewModel::setBurnInMitigation,
+                        onTargetFrameRate = viewModel::setTargetFrameRate,
+                        onShowCoreLoads = viewModel::setShowCoreLoads,
+                        onShowStorageNetwork = viewModel::setShowStorageNetwork,
+                    )
                 }
                 composable("history") {
                     HistoryScreen(
@@ -395,7 +334,7 @@ fun AppNavHost(viewModel: MonitorViewModel, modifier: Modifier = Modifier) {
                 }
             }
         }
-        if (landscape && navHidden) {
+        if (!instrumentRoute && landscape && navHidden) {
             IconButton(
                 onClick = { navHidden = false },
                 modifier = Modifier

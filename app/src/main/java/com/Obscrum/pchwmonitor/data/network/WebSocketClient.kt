@@ -1,5 +1,6 @@
 package com.Obscrum.pchwmonitor.data.network
 
+import android.os.SystemClock
 import com.Obscrum.pchwmonitor.data.AppError
 import com.Obscrum.pchwmonitor.domain.model.WsMessage
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,7 @@ import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import android.util.Base64
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -43,6 +45,9 @@ class WebSocketClient(
     private val _connectionState = MutableStateFlow(ConnectionState.DISCONNECTED)
     override val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
+    private val _latencyMs = MutableStateFlow<Long?>(null)
+    override val latencyMs: StateFlow<Long?> = _latencyMs.asStateFlow()
+
     private val _trustedClient: OkHttpClient? = if (trustedCertHash != null) buildTrustedClient(trustedCertHash) else null
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -51,6 +56,8 @@ class WebSocketClient(
     private var ws: WebSocket? = null
     private var closed = false
     private var pendingToken: String? = null
+    private var pingJob: Job? = null
+    private val pingSentId = AtomicLong(0L)
 
     override fun connect(url: String, token: String?) {
         if (job?.isActive == true) return
@@ -65,22 +72,28 @@ class WebSocketClient(
         job = null
         ws?.close(1000, "user disconnect")
         ws = null
+        pingJob?.cancel()
+        pingJob = null
+        _latencyMs.value = null
         _connectionState.value = ConnectionState.DISCONNECTED
     }
 
     private suspend fun connectLoop(url: String) {
-        var backoffMs = 1000L
+        val loopback = url.contains("://127.0.0.1:") || url.contains("://localhost:")
+        val initialBackoff = if (loopback) 350L else 1000L
+        val maxBackoff = if (loopback) 2_000L else 30_000L
+        var backoffMs = initialBackoff
         while (!closed) {
             while (closedEvents.tryReceive().isSuccess) { /* discard */ }
             _connectionState.value = ConnectionState.CONNECTING
             val socket = tryOpen(url)
             if (socket == null) {
                 delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+                backoffMs = (backoffMs * 2).coerceAtMost(maxBackoff)
                 continue
             }
             ws = socket
-            backoffMs = 1000L
+            backoffMs = initialBackoff
             closedEvents.receive()
             ws = null
             while (closedEvents.tryReceive().isSuccess) {
@@ -89,7 +102,7 @@ class WebSocketClient(
             // Apply backoff after any disconnection to avoid tight retry loops
             // (e.g. auth failure → connect → fail → connect → fail …)
             delay(backoffMs)
-            backoffMs = (backoffMs * 2).coerceAtMost(30_000L)
+            backoffMs = (backoffMs * 2).coerceAtMost(maxBackoff)
         }
     }
 
@@ -107,14 +120,24 @@ class WebSocketClient(
     private fun listener() = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
             _connectionState.value = ConnectionState.CONNECTED
+            _latencyMs.value = null
             pendingToken?.takeIf { it.isNotBlank() }?.let { token ->
                 val escaped = token.replace("\\", "\\\\").replace("\"", "\\\"")
                 webSocket.send("""{"type":"auth","token":"$escaped"}""")
             }
+            startPing(webSocket)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            _messages.tryEmit(parser.parse(text))
+            when (val message = parser.parse(text)) {
+                is WsMessage.Pong -> {
+                    val sent = pingSentId.get()
+                    if (sent == message.id && ws === webSocket) {
+                        _latencyMs.value = (SystemClock.elapsedRealtime() - sent).coerceAtLeast(0L)
+                    }
+                }
+                else -> _messages.tryEmit(message)
+            }
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -134,6 +157,7 @@ class WebSocketClient(
                 }
             }
             _messages.tryEmit(WsMessage.ParseFailure("socket", t.message ?: "socket failure", error = AppError.SocketFailure))
+            markDisconnected(webSocket)
             _connectionState.value = ConnectionState.DISCONNECTED
             closedEvents.trySend(Unit)
         }
@@ -142,8 +166,31 @@ class WebSocketClient(
             if (code == 1008) {
                 _messages.tryEmit(WsMessage.ParseFailure("auth", "Token required — check server console for token", error = AppError.TokenRequired))
             }
+            markDisconnected(webSocket)
             _connectionState.value = ConnectionState.DISCONNECTED
             closedEvents.trySend(Unit)
+        }
+    }
+
+    private fun startPing(webSocket: WebSocket) {
+        pingJob?.cancel()
+        pingJob = scope.launch {
+            delay(150L)
+            while (!closed && ws === webSocket) {
+                val id = SystemClock.elapsedRealtime()
+                pingSentId.set(id)
+                if (!webSocket.send("""{"type":"ping","id":$id}""")) break
+                delay(2_000L)
+            }
+        }
+    }
+
+    private fun markDisconnected(webSocket: WebSocket) {
+        if (ws === webSocket) {
+            pingJob?.cancel()
+            pingJob = null
+            pingSentId.set(0L)
+            _latencyMs.value = null
         }
     }
 

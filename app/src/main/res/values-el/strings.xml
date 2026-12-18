@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">PC HW Monitor</string>
+    <string name="app_name">System Telemetry</string>
     <string name="tab_dashboard">Πίνακας ελέγχου</string>
     <string name="tab_history">Ιστορικό</string>
     <string name="tab_settings">Ρυθμίσεις</string>

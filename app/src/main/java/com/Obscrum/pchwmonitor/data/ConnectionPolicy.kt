@@ -70,8 +70,11 @@ fun planOnStop(current: Map<String, ServerConfig>, backgroundAll: Boolean): Conn
         ConnectionPlan(connect = emptyMap(), disconnect = current.keys, dispose = emptySet())
     }
 
+fun ServerConfig.isLoopbackTransport(): Boolean =
+    hostname.isNullOrBlank() && ip in setOf("127.0.0.1", "localhost", "::1")
+
 fun requiresPlaintextConsent(cfg: ServerConfig, consentGranted: Boolean): Boolean =
-    !cfg.useTls && cfg.token != null && !consentGranted
+    !cfg.useTls && cfg.token != null && !consentGranted && !cfg.isLoopbackTransport()
 
 fun isInsecureConnection(state: ConnectionState, cfg: ServerConfig?): Boolean =
-    state == ConnectionState.CONNECTED && cfg?.useTls == false
+    state == ConnectionState.CONNECTED && cfg?.useTls == false && cfg.isLoopbackTransport() != true

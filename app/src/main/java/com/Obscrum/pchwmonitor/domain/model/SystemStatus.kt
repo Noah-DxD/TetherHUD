@@ -83,13 +83,39 @@ data class FpsInfo(
     val name: String? = null,
     val current: Float? = null,
     val avg: Float? = null,
+    val min: Float? = null,
+    val max: Float? = null,
     @SerialName("onePercentLow") val onePercentLow: Float? = null,
+    @SerialName("pointOnePercentLow") val pointOnePercentLow: Float? = null,
+    @SerialName("frameTimeMs") val frameTimeMs: Float? = null,
+    @SerialName("frameTimePeakMs") val frameTimePeakMs: Float? = null,
+    @SerialName("graphFrameMs") val graphFrameMs: Float? = null,
+    @SerialName("graphPeakMs") val graphPeakMs: Float? = null,
+    @SerialName("frameTimeP50Ms") val frameTimeP50Ms: Float? = null,
+    @SerialName("frameTimeP95Ms") val frameTimeP95Ms: Float? = null,
+    @SerialName("frameTimeP99Ms") val frameTimeP99Ms: Float? = null,
+    @SerialName("frameTimeP999Ms") val frameTimeP999Ms: Float? = null,
+    @SerialName("stutterPct") val stutterPct: Float? = null,
+    @SerialName("stutterCount") val stutterCount: Int? = null,
+    @SerialName("stutterThresholdMs") val stutterThresholdMs: Float? = null,
+    @SerialName("displayedFps") val displayedFps: Float? = null,
+    @SerialName("windowSeconds") val windowSeconds: Float? = null,
+    @SerialName("sampleId") val sampleId: Long? = null,
+)
+
+@Serializable
+data class FrameMessage(
+    val type: String = "frame",
+    val timestamp: Long,
+    val fps: FpsInfo,
 )
 
 @Serializable
 data class WelcomeInfo(
     val type: String = "welcome",
     @SerialName("intervalMs") val intervalMs: Int,
+    @SerialName("frameIntervalMs") val frameIntervalMs: Int = 100,
+    @SerialName("protocolVersion") val protocolVersion: Int = 1,
     @SerialName("serverName") val serverName: String,
     val source: String,
     @SerialName("pcName") val pcName: String? = null,
@@ -98,6 +124,8 @@ data class WelcomeInfo(
 sealed class WsMessage {
     data class Welcome(val info: WelcomeInfo) : WsMessage()
     data class Status(val status: SystemStatus) : WsMessage()
+    data class Frame(val timestampMs: Long, val fps: FpsInfo) : WsMessage()
+    data class Pong(val id: Long) : WsMessage()
     data class ParseFailure(val source: String, val reason: String, val error: AppError? = null) : WsMessage()
     data class CertUntrusted(val certHash: String, val serverName: String?) : WsMessage()
 }

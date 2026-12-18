@@ -7,6 +7,7 @@ import com.Obscrum.pchwmonitor.data.network.ConnectionState
 import com.Obscrum.pchwmonitor.data.network.StatusParser
 import com.Obscrum.pchwmonitor.data.network.WsClient
 import com.Obscrum.pchwmonitor.domain.model.CpuInfo
+import com.Obscrum.pchwmonitor.domain.model.FpsInfo
 import com.Obscrum.pchwmonitor.domain.model.SystemStatus
 import com.Obscrum.pchwmonitor.domain.model.WsMessage
 import kotlinx.coroutines.CoroutineScope
@@ -27,6 +28,7 @@ class FakeWsClient : WsClient {
     override val messages: SharedFlow<WsMessage> = _messages
     override val connectionState: MutableStateFlow<ConnectionState> =
         MutableStateFlow(ConnectionState.DISCONNECTED)
+    override val latencyMs: MutableStateFlow<Long?> = MutableStateFlow(null)
     val urls = mutableListOf<String>()
     val tokens = mutableListOf<String?>()
 
@@ -304,5 +306,47 @@ class MonitorControllerTest {
 
         assertEquals(AppError.ServerMessage("boom"), controller.lastError.value)
         assertTrue(history.recorded.isEmpty())
+    }
+
+    @Test
+    fun frameMessageMergesIntoLatestStatusWithoutAddingHistorySample() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val scope = CoroutineScope(dispatcher)
+        val client = FakeWsClient()
+        val history = FakeHistoryStore()
+        val controller = MonitorController(client, history, scope, recordIntervalMs = 5_000L)
+
+        controller.start()
+        controller.connect("127.0.0.1", 8765)
+        dispatcher.scheduler.advanceUntilIdle()
+        client.emit(WsMessage.Status(status(1_000L)))
+        client.emit(
+            WsMessage.Frame(
+                timestampMs = 1_100L,
+                fps = FpsInfo(name = "game.exe", current = 142f, avg = 138f, pointOnePercentLow = 61f, graphPeakMs = 19.8f),
+            ),
+        )
+        dispatcher.scheduler.advanceUntilIdle()
+
+        assertEquals(60f, controller.status.value?.cpu?.tempC!!, 0.001f)
+        assertEquals("game.exe", controller.status.value?.fps?.name)
+        assertEquals(61f, controller.status.value?.fps?.pointOnePercentLow!!, 0.001f)
+        assertEquals(19.8f, controller.status.value?.fps?.graphPeakMs!!, 0.001f)
+        assertEquals(1, history.recorded.size)
+    }
+
+    @Test
+    fun latencyFlowIsExposedAndParsedPongsAreIgnoredByController() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val client = FakeWsClient()
+        val controller = MonitorController(client, FakeHistoryStore(), CoroutineScope(dispatcher))
+        client.latencyMs.value = 4L
+        assertEquals(4L, controller.latency.value)
+        controller.start()
+        dispatcher.scheduler.advanceUntilIdle()
+        client.emit(WsMessage.Pong(123L))
+        dispatcher.scheduler.advanceUntilIdle()
+        assertNull(controller.status.value)
+        assertNull(controller.lastError.value)
     }
 }
