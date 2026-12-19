@@ -299,6 +299,7 @@ def compute_fps(
 _BACKGROUND = frozenset("""
     dwm.exe explorer.exe shellexperiencehost.exe startmenuexperiencehost.exe
     searchhost.exe textinputhost.exe applicationframehost.exe widgets.exe
+    windowsterminal.exe openconsole.exe conhost.exe
     chrome.exe firefox.exe msedge.exe msedgewebview2.exe brave.exe opera.exe
     discord.exe discordptb.exe steam.exe steamwebhelper.exe gameoverlayui.exe
     gamebar.exe gamebarftserver.exe nvcontainer.exe

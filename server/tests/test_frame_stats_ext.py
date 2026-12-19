@@ -143,6 +143,21 @@ def test_no_auto_capture_of_background_utility_or_telemetry_window(monkeypatch):
     assert manual.choose(10, 44)[-1].process_id == 42
 
 
+def test_focused_windows_terminal_does_not_replace_a_game_or_start_capture():
+    auto = StreamSelector(None, 30)
+    feed(auto, 10, 4, 10, "WindowsTerminal.exe")
+    assert auto.choose(10, 4) is None
+    feed(auto, 10, 42, 60, "game.exe")
+    assert auto.choose(10, 42)[-1].process_id == 42
+    for now in (10.1, 10.9):
+        feed(auto, now, 4, 10, "WindowsTerminal.exe")
+        feed(auto, now, 42, 60, "game.exe")
+        assert auto.choose(now, 4)[-1].process_id == 42
+    manual = StreamSelector("windowsterminal.exe", 30)
+    feed(manual, 10, 4, 10, "WindowsTerminal.exe")
+    assert manual.choose(10, 4)[-1].process_id == 4
+
+
 def test_slow_sensor_cannot_block_fast_frames():
     import time
     import json
