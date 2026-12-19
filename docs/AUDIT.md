@@ -90,6 +90,6 @@ In an earlier Windows session Rainbow Six Siege was running, but targeted and un
 
 ## Release decision
 
-Recommend 1.0.1 for this corrective change set. Keep it unpublished pending a real game counter comparison and further A54 rendering investigation. For the game check, compare the selected renderer and a synchronized interval against a separate counter, switch to another application and back, then exit the game and confirm that the dashboard clears its metrics.
+Version 1.0.1 ships with two open validation items. A real game counter comparison and further A54 rendering investigation remain outstanding. For the game check, compare the selected renderer and a synchronized interval against a separate counter, switch to another application and back, then exit the game and confirm that the dashboard clears its metrics.
 
 Android identified TetherHUD as the window keeping the A54 awake. Long-duration drift, battery drain, prolonged AMOLED mitigation, screen-wake behavior across OEMs, screen-reader accessibility, older Android versions, simultaneous physical phones, other GPU vendors, optional LAN pairing and public tunnel operation still need field validation. The USB test used loopback with normal ADB permissions. It did not disable the phone's radios or physically isolate the PC from the internet.

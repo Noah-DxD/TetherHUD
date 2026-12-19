@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1 — Unreleased
+## 1.0.1 — 2026-12-19
 
 - Select a stable foreground rendering process and swap chain. Keep manual targeting in the EXE and add it to the PowerShell launcher.
 - Keep frame updates independent of slow sensor reads. Stop idle capture and clear stale frame, display and sensor values.

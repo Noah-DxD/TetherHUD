@@ -4,7 +4,7 @@ Turn an Android phone into a landscape dashboard for your Windows PC. TetherHUD 
 
 [Installation](#installation) · [USB setup](#usb-setup) · [Frame statistics](docs/AUDIT.md#frame-measurement) · [Changelog](CHANGELOG.md)
 
-**Release status** — Main contains the unreleased 1.0.1 candidate. The [published 1.0.0 release](https://github.com/Noah-DxD/TetherHUD/releases/tag/v1.0.0) bundles an older hardware library affected by [Microsoft's WinRing0 advisory](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/microsoft-defender-antivirus-alert-vulnerabledriver-winnt-winring0). Keep Windows security protections enabled. Use the updated source build below for the Windows server while the candidate is under review.
+[Download TetherHUD v1.0.1](https://github.com/Noah-DxD/TetherHUD/releases/tag/v1.0.1) for Android and Windows. This version replaces the older Windows hardware library affected by the [Microsoft WinRing0 advisory](https://support.microsoft.com/en-us/windows/security/threat-malware-protection/microsoft-defender-antivirus-alert-vulnerabledriver-winnt-winring0).
 
 ![TetherHUD showing GPU and CPU gauges, FPS, frame times and memory usage](docs/images/dashboard.png)
 
@@ -24,20 +24,20 @@ Turn an Android phone into a landscape dashboard for your Windows PC. TetherHUD 
 
 You need Windows 10 or 11 (x64), Android 7.0 or later and a USB data cable.
 
-1. For the existing Android release, download **TetherHUD-1.0.0.apk** and **SHA256SUMS.txt** from the [release](https://github.com/Noah-DxD/TetherHUD/releases/tag/v1.0.0). The Android app also works with the updated Windows server.
-2. In PowerShell, run `Get-FileHash .\TetherHUD-1.0.0.apk -Algorithm SHA256` in the download folder. Compare the hash with the checksum file.
+1. Download **TetherHUD-1.0.1.apk**, **TetherHUD-1.0.1.exe** and **SHA256SUMS.txt** from the [release](https://github.com/Noah-DxD/TetherHUD/releases/tag/v1.0.1). The Windows executable is unsigned. Verify both downloads before installation.
+2. In PowerShell, run `Get-FileHash .\TetherHUD-1.0.1.apk -Algorithm SHA256` in the download folder. Compare the hash with the checksum file.
 3. Download [Android SDK Platform-Tools for Windows](https://developer.android.com/tools/releases/platform-tools). Extract the archive and add the folder containing `adb.exe` to your Windows PATH. Open a new PowerShell window and run `adb version`.
-4. Copy the APK to your phone and open it to install. Alternatively, install it from PowerShell after authorizing USB debugging below with `adb install -r .\TetherHUD-1.0.0.apk`.
+4. Copy the APK to your phone and open it to install. Alternatively, install it from PowerShell after authorizing USB debugging below with `adb install -r .\TetherHUD-1.0.1.apk`.
 
 ## USB setup
 
 1. On Android, open **Settings → About phone** and tap **Build number** seven times. On Samsung phones, look under **Software information**.
 2. Enable **USB debugging** in **Developer options**. Connect the phone and approve the debugging prompt only on a PC you trust.
 3. Run `adb devices`. The phone should appear with the status `device`. If it says `unauthorized`, unlock the phone and accept the prompt.
-4. From a checkout of this repository, install Python 3.11 and run `.\scripts\Start-UsbTelemetry.cmd` in PowerShell. Alternatively, run the [locally built executable](#building-from-source) and approve the Windows prompt. The executable runs in the system tray and includes Python. The launcher needs internet for its initial downloads. Once dependencies are installed, USB monitoring requires no internet, Wi-Fi or Android root.
+4. From a checkout of this repository, install Python 3.11 and run `.\scripts\Start-UsbTelemetry.cmd` in PowerShell. Alternatively, run the downloaded **TetherHUD-1.0.1.exe** and approve the Windows prompt. The executable runs in the system tray and includes Python. The launcher needs internet for its initial downloads. Once dependencies are installed, USB monitoring requires no internet, Wi-Fi or Android root.
 5. The server forwards port 8765 over USB, opens TetherHUD and supplies a session token automatically. Look for **USB LINK**. Start a game to populate the frame graph.
 
-The candidate targets authorized USB phones by default. Conventional emulator and wireless ADB identifiers require explicit selection. Use **Exit** in the tray menu or Ctrl+C in the script window to stop the server. Run only one server per telemetry port.
+TetherHUD targets authorized USB phones by default. Conventional emulator and wireless ADB identifiers require explicit selection. Use **Exit** in the tray menu or Ctrl+C in the script window to stop the server. Run only one server per telemetry port.
 
 | Purpose | Windows executable | Source launcher |
 | --- | --- | --- |
