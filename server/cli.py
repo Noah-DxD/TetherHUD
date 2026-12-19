@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import atexit
 import logging
+from logging.handlers import RotatingFileHandler
 import os
 import secrets
 import subprocess
@@ -25,7 +26,9 @@ def _redirect_noconsole_streams() -> None:
         sys.stderr = open(os.devnull, "w", encoding="utf-8")
     if getattr(sys, "frozen", False):
         try:
-            handler = logging.FileHandler(Path(sys.executable).parent / "pchw.log", encoding="utf-8")
+            logs = Path(os.environ["LOCALAPPDATA"]) / "TetherHUD"
+            logs.mkdir(exist_ok=True)
+            handler = RotatingFileHandler(logs / "server.log", maxBytes=1_000_000, backupCount=1, encoding="utf-8")
             handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
             logging.getLogger().addHandler(handler)
         except Exception:

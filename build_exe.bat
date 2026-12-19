@@ -8,6 +8,8 @@ if not exist "%PY%" (
 )
 "%PY%" -m ensurepip --upgrade
 if errorlevel 1 exit /b 1
+"%PY%" -m pip install --disable-pip-version-check "pip>=26.3.1" "setuptools>=84.2.1"
+if errorlevel 1 exit /b 1
 "%PY%" -m pip install --disable-pip-version-check -r server\requirements-dev.txt
 if errorlevel 1 exit /b 1
 "%PY%" server\bootstrap_runtime.py

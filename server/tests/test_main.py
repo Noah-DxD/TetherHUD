@@ -127,3 +127,33 @@ def test_remote_rate_limit_retains_first_attempt():
         with pytest.raises(WebSocketDisconnect):
             with client.websocket_connect("/ws"):
                 pytest.fail("eleventh connection must be rejected")
+
+
+def test_public_health_redacts_usb_identity_paths_and_errors():
+    from adb_reverse import AdbReverseSupervisor, AdbDevice
+
+    app = build_app(simulate=True, token="test-token")
+    supervisor = AdbReverseSupervisor(adb_path="private-adb-path", target_serials=["example-serial"])
+    supervisor._seen = [AdbDevice("example-serial", "unauthorized")]
+    supervisor._last_scan_error = "private-error-text"
+    app.state.usb_supervisor = supervisor
+    with TestClient(app) as client:
+        response = client.get("/health")
+        assert response.json()["usb"]["devices"][0]["state"] == "unauthorized"
+        for raw in ("test-token", "private-adb-path", "example-serial", "private-error-text"):
+            assert raw not in response.text
+
+
+def test_conflicting_server_cannot_change_existing_device_mapping():
+    import asyncio
+    import socket
+    from unittest.mock import Mock
+
+    supervisor = Mock()
+    with socket.create_server(("127.0.0.1", 0)) as owner:
+        with pytest.raises(OSError):
+            asyncio.run(app_module._run_forever(
+                build_app(simulate=True), owner.getsockname()[1], usb_supervisor=supervisor
+            ))
+    supervisor.start.assert_not_called()
+    supervisor.stop.assert_not_called()

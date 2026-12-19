@@ -272,7 +272,7 @@ def main(argv: list[str] | None = None) -> int:
             idle_duration=args.idle_duration,
             token=token,
             presentmon=args.presentmon,
-            hardware_lhm_dir=candidate_dir / "vendor",
+            hardware_lhm_dir=candidate_dir / "vendor" / "lhm-0.9.6",
         )
         results["runs"].append(result)
         print(json.dumps(result, ensure_ascii=False))

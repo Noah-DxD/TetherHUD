@@ -329,7 +329,7 @@ def test_start_named_existing_tunnel_no_create_and_ingress_written(tmp_path):
     )
 
     calls = wait_for_calls(tmp_path, "tunnel --config")
-    assert "tunnel --config" in calls
+    assert f"tunnel --config {cfg_dir / 'cloudflared' / 'config.yml'} run pc" in calls
     assert "tunnel create" not in calls
 
     mgr.stop()

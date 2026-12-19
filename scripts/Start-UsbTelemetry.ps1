@@ -45,10 +45,12 @@ if (-not $Python) {
         $Python = $venvPython
     }
     # A previous interrupted setup can leave python.exe but no pip or packages.
-    & $Python -c "import fastapi, uvicorn, websockets, psutil, httpx, pystray, PIL, qrcode, pythonnet" 2>$null
+    & $Python -c "import importlib.util,sys; sys.exit(int(any(importlib.util.find_spec(m) is None for m in 'fastapi uvicorn websockets psutil httpx pystray PIL qrcode pythonnet'.split())))"
     if ($LASTEXITCODE -ne 0) {
         & $Python -m ensurepip --upgrade
         if ($LASTEXITCODE -ne 0) { throw 'Could not bootstrap pip in server\.venv.' }
+        & $Python -m pip install --disable-pip-version-check 'pip>=26.3.1' 'setuptools>=84.2.1'
+        if ($LASTEXITCODE -ne 0) { throw 'Could not update Python packaging tools.' }
         & $Python -m pip install --disable-pip-version-check -r $requirements
         if ($LASTEXITCODE -ne 0) { throw 'Could not install server dependencies.' }
     }

@@ -3,6 +3,7 @@ import logging
 import threading
 import time
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import FastAPI
 
@@ -36,8 +37,8 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
             from urllib.parse import urlparse
             host = urlparse(tunnel_url).hostname
             if host:
-                return f"pchw://connect?hostname={host}&token={active_token}"
-        return f"pchw://connect?ip={best_lan_ip()}&port={port}&token={active_token}"
+                return "pchw://connect?" + urlencode(dict(hostname=host, token=active_token))
+        return "pchw://connect?" + urlencode(dict(ip=best_lan_ip(), port=port, token=active_token))
 
     def _copy_payload(icon, item):
         payload = _connection_payload()
@@ -55,7 +56,7 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
                 )
             icon.notify("Connection info copied to clipboard.", "TetherHUD")
         except Exception:
-            icon.notify(f"Copy failed. Payload:\n{payload}", "TetherHUD")
+            icon.notify("Copy failed. Use Show QR instead.", "TetherHUD")
 
     def _show_qr(icon, item):
         threading.Thread(target=_open_qr_window, args=(_connection_payload(),), daemon=True).start()
@@ -83,15 +84,12 @@ def _run_tray(stop_event: threading.Event, token: str | None, port: int, tunnel:
             root.eval("tk::PlaceWindow . center")
             root.mainloop()
         except Exception as e:
-            logger.error("QR window failed: %s — payload: %s", e, payload)
+            logger.error("QR window failed: %s", type(e).__name__)
 
     def _show_info(icon, item):
         info_text = (
             f"Port: {port}\n"
-            f"Token: {active_token}\n\n"
-            f"Enter this token in the Android app's\n"
-            f"Access Key field, then tap Connect.\n"
-            f"(Or use the app's 'Fill via QR' button.)"
+            "Use Show QR or Copy connection info to pair the Android app."
         )
         if tunnel.is_running and tunnel.url:
             info_text += f"\n\nTunnel: {tunnel.url}"
