@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -52,124 +53,133 @@ class WebSocketClient(
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var job: Job? = null
-    private var ws: WebSocket? = null
-    private var closed = false
-    private var pendingToken: String? = null
+    @Volatile private var ws: WebSocket? = null
+    private var generation = 0L
     private var pingJob: Job? = null
     private val pingSentId = AtomicLong(0L)
 
+    @Synchronized
     override fun connect(url: String, token: String?) {
         if (job?.isActive == true) return
-        pendingToken = token
-        closed = false
-        job = scope.launch { connectLoop(url) }
+        val attempt = ++generation
+        job = scope.launch { connectLoop(url, token, attempt) }
     }
 
+    @Synchronized
     override fun disconnect() {
-        closed = true
+        generation++
         job?.cancel()
         job = null
-        ws?.close(1000, "user disconnect")
+        val old = ws
+        reset()
+        old?.cancel()
+    }
+
+    private fun reset() {
         ws = null
         pingJob?.cancel()
         pingJob = null
+        pingSentId.set(0L)
         _latencyMs.value = null
         _connectionState.value = ConnectionState.DISCONNECTED
     }
 
-    private suspend fun connectLoop(url: String) {
-        val loopback = url.contains("://127.0.0.1:") || url.contains("://localhost:")
-        val initialBackoff = if (loopback) 350L else 1000L
-        val maxBackoff = if (loopback) 2_000L else 30_000L
-        var backoffMs = initialBackoff
-        while (!closed) {
-            _connectionState.value = ConnectionState.CONNECTING
-            val opened = tryOpen(url)
-            if (opened == null) {
-                delay(backoffMs)
-                backoffMs = (backoffMs * 2).coerceAtMost(maxBackoff)
-                continue
+    private suspend fun connectLoop(url: String, token: String?, attempt: Long) {
+        val loopback = url.startsWith("ws://127.0.0.1:") || url.startsWith("ws://localhost:")
+        val initial = if (loopback) 350L else 1000L
+        val maximum = if (loopback) 2_000L else 30_000L
+        var backoff = initial
+        val request = try {
+            Request.Builder().url(url).build()
+        } catch (_: IllegalArgumentException) {
+            _messages.tryEmit(WsMessage.ParseFailure("socket", "Invalid address", error = AppError.AddressInvalid))
+            return
+        }
+        while (true) {
+            val ended = CompletableDeferred<Boolean>()
+            synchronized(this) {
+                if (attempt != generation) return
+                _connectionState.value = ConnectionState.CONNECTING
+                try {
+                    ws = (_trustedClient ?: okHttp).newWebSocket(request, listener(token, ended))
+                } catch (_: Exception) {
+                    reset()
+                    _messages.tryEmit(WsMessage.ParseFailure("socket", "Connect failed", error = AppError.ConnectFailed))
+                    ended.complete(false)
+                }
             }
-            val (socket, closedSignal) = opened
-            ws = socket
-            backoffMs = initialBackoff
-            // Each socket owns its terminal signal. A late callback from a
-            // previously closed socket can therefore never tear down the new
-            // connection or cause a duplicate socket to be opened.
-            closedSignal.await()
-            ws = null
-            // Apply backoff after any disconnection to avoid tight retry loops
-            // (e.g. auth failure → connect → fail → connect → fail …)
-            delay(backoffMs)
-            backoffMs = (backoffMs * 2).coerceAtMost(maxBackoff)
+            // Only a successful protocol handshake resets the retry delay.
+            if (ended.await()) backoff = initial
+            delay(backoff)
+            backoff = (backoff * 2).coerceAtMost(maximum)
         }
     }
 
-    private fun tryOpen(url: String): Pair<WebSocket, CompletableDeferred<Unit>>? {
-        return try {
-            val client = _trustedClient ?: okHttp
-            val request = Request.Builder().url(url).build()
-            val closedSignal = CompletableDeferred<Unit>()
-            val socket = client.newWebSocket(request, listener(closedSignal))
-            socket to closedSignal
-        } catch (e: Exception) {
-            _messages.tryEmit(WsMessage.ParseFailure(url, e.message ?: "connect failed", error = AppError.ConnectFailed))
-            null
-        }
-    }
-
-    private fun listener(closedSignal: CompletableDeferred<Unit>) = object : WebSocketListener() {
+    private fun listener(token: String?, ended: CompletableDeferred<Boolean>) = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
-            _connectionState.value = ConnectionState.CONNECTED
-            _latencyMs.value = null
-            pendingToken?.takeIf { it.isNotBlank() }?.let { token ->
-                val escaped = token.replace("\\", "\\\\").replace("\"", "\\\"")
-                webSocket.send("""{"type":"auth","token":"$escaped"}""")
+            synchronized(this@WebSocketClient) {
+                if (ws !== webSocket) return
+                if (!token.isNullOrBlank()) {
+                    webSocket.send("""{"type":"auth","token":${JsonPrimitive(token)}}""")
+                }
+                pingJob = scope.launch {
+                    // A socket that upgrades but never sends telemetry must be retried.
+                    delay(7_000L)
+                    if (ws === webSocket && _connectionState.value == ConnectionState.CONNECTING) webSocket.cancel()
+                }
             }
-            startPing(webSocket)
         }
 
         override fun onMessage(webSocket: WebSocket, text: String) {
-            when (val message = parser.parse(text)) {
-                is WsMessage.Pong -> {
-                    val sent = pingSentId.get()
-                    if (sent == message.id && ws === webSocket) {
-                        _latencyMs.value = (SystemClock.elapsedRealtime() - sent).coerceAtLeast(0L)
+            val message = parser.parse(text)
+            synchronized(this@WebSocketClient) {
+                if (ws !== webSocket) return
+                if (message is WsMessage.Welcome || message is WsMessage.Status) {
+                    if (_connectionState.value != ConnectionState.CONNECTED) {
+                        _connectionState.value = ConnectionState.CONNECTED
+                        startPing(webSocket)
                     }
                 }
-                else -> _messages.tryEmit(message)
+                if (message is WsMessage.Pong) {
+                    val sent = pingSentId.get()
+                    if (sent == message.id) _latencyMs.value = (SystemClock.elapsedRealtime() - sent).coerceAtLeast(0L)
+                } else {
+                    _messages.tryEmit(message)
+                }
             }
+        }
+
+        override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+            webSocket.close(1000, null)
         }
 
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-            val peerCert = response?.handshake?.peerCertificates?.firstOrNull()
-            when (t) {
-                is SSLPeerUnverifiedException -> {
-                    if (peerCert != null) {
-                        val hash = computeSpkiPin(peerCert)
-                        _messages.tryEmit(WsMessage.CertUntrusted(hash, null))
+            synchronized(this@WebSocketClient) {
+                if (ws !== webSocket) return
+                if (t is SSLHandshakeException || t is SSLPeerUnverifiedException) {
+                    response?.handshake?.peerCertificates?.firstOrNull()?.let {
+                        _messages.tryEmit(WsMessage.CertUntrusted(computeSpkiPin(it), null))
                     }
                 }
-                is SSLHandshakeException -> {
-                    if (peerCert != null) {
-                        val hash = computeSpkiPin(peerCert)
-                        _messages.tryEmit(WsMessage.CertUntrusted(hash, null))
-                    }
-                }
+                _messages.tryEmit(WsMessage.ParseFailure("socket", t.message ?: "Socket failure", error = AppError.SocketFailure))
+                finish()
             }
-            _messages.tryEmit(WsMessage.ParseFailure("socket", t.message ?: "socket failure", error = AppError.SocketFailure))
-            markDisconnected(webSocket)
-            _connectionState.value = ConnectionState.DISCONNECTED
-            closedSignal.complete(Unit)
         }
 
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-            if (code == 1008) {
-                _messages.tryEmit(WsMessage.ParseFailure("auth", "Token required — check server console for token", error = AppError.TokenRequired))
+            synchronized(this@WebSocketClient) {
+                if (ws !== webSocket) return
+                if (code == 1008) {
+                    _messages.tryEmit(WsMessage.ParseFailure("auth", "Check the server token", error = AppError.TokenRequired))
+                }
+                finish()
             }
-            markDisconnected(webSocket)
-            _connectionState.value = ConnectionState.DISCONNECTED
-            closedSignal.complete(Unit)
+        }
+
+        private fun finish() {
+            val authenticated = _connectionState.value == ConnectionState.CONNECTED
+            reset()
+            ended.complete(authenticated)
         }
     }
 
@@ -177,21 +187,12 @@ class WebSocketClient(
         pingJob?.cancel()
         pingJob = scope.launch {
             delay(150L)
-            while (!closed && ws === webSocket) {
+            while (ws === webSocket) {
                 val id = SystemClock.elapsedRealtime()
                 pingSentId.set(id)
                 if (!webSocket.send("""{"type":"ping","id":$id}""")) break
                 delay(2_000L)
             }
-        }
-    }
-
-    private fun markDisconnected(webSocket: WebSocket) {
-        if (ws === webSocket) {
-            pingJob?.cancel()
-            pingJob = null
-            pingSentId.set(0L)
-            _latencyMs.value = null
         }
     }
 
@@ -207,6 +208,8 @@ class WebSocketClient(
         }
 
         fun defaultClient(): OkHttpClient = OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
             .pingInterval(15, TimeUnit.SECONDS)
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(0, TimeUnit.MILLISECONDS)
@@ -229,6 +232,7 @@ class WebSocketClient(
                         throw SSLPeerUnverifiedException("No server certificate presented")
                     }
                     val serverCert = chain[0]
+                    serverCert.checkValidity()
                     // Verify SPKI pin — this IS the trust decision for self-signed certs
                     val serverPin = computeSpkiPin(serverCert)
                     if (serverPin != spkiPin) {

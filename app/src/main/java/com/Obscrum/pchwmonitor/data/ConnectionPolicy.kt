@@ -67,7 +67,7 @@ fun planOnStop(current: Map<String, ServerConfig>, backgroundAll: Boolean): Conn
     if (backgroundAll) {
         ConnectionPlan(connect = emptyMap(), disconnect = emptySet(), dispose = emptySet())
     } else {
-        ConnectionPlan(connect = emptyMap(), disconnect = current.keys, dispose = emptySet())
+        ConnectionPlan(connect = emptyMap(), disconnect = current.keys.toSet(), dispose = emptySet())
     }
 
 fun ServerConfig.isLoopbackTransport(): Boolean =

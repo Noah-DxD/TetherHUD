@@ -101,6 +101,7 @@ data class FpsInfo(
     @SerialName("displayedFps") val displayedFps: Float? = null,
     @SerialName("windowSeconds") val windowSeconds: Float? = null,
     @SerialName("sampleId") val sampleId: Long? = null,
+    val streamId: Long? = null,
 )
 
 @Serializable

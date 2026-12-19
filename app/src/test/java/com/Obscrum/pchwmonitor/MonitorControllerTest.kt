@@ -336,6 +336,30 @@ class MonitorControllerTest {
     }
 
     @Test
+    fun expiryAndSensorFailuresAreIndependentOfFrames() = runTest {
+        val client = FakeWsClient()
+        val controller = MonitorController(client, FakeHistoryStore(), backgroundScope)
+        controller.start()
+        controller.connect("127.0.0.1", 8765)
+        testScheduler.runCurrent()
+        client.emit(StatusParser.parse("""{"type":"welcome","intervalMs":1000,"protocolVersion":2,"serverName":"PC","source":"lib"}"""))
+        client.emit(WsMessage.Status(status(1_000L, available = false)))
+        client.emit(WsMessage.Frame(1_100L, FpsInfo(current = 120f)))
+        testScheduler.runCurrent()
+        assertEquals(false, controller.status.value?.available)
+        assertNotNull(controller.lastError.value)
+        client.emit(WsMessage.Status(status(2_000L)))
+        testScheduler.runCurrent()
+        assertEquals(120f, controller.status.value?.fps?.current)
+        testScheduler.advanceTimeBy(1_200)
+        assertNull(controller.status.value?.fps)
+        assertNotNull(controller.status.value?.cpu)
+        testScheduler.advanceTimeBy(3_000)
+        assertNull(controller.status.value?.cpu)
+        controller.dispose()
+    }
+
+    @Test
     fun latencyFlowIsExposedAndParsedPongsAreIgnoredByController() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val client = FakeWsClient()

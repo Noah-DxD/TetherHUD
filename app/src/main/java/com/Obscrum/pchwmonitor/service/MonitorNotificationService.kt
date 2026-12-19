@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import com.Obscrum.pchwmonitor.MainActivity
 import com.Obscrum.pchwmonitor.R
@@ -55,7 +56,15 @@ class MonitorNotificationService : Service() {
 
         fun updateStatus(status: SystemStatus?) {
             _currentStatus.value = status
-            _instance?.updateNotification()
+            // Frame messages arrive up to 20 times per second. The persistent
+            // notification only needs a hardware-rate refresh.
+            _instance?.let { service ->
+                val now = SystemClock.elapsedRealtime()
+                if (status == null || now - service.lastUpdate >= 1_000L) {
+                    service.lastUpdate = now
+                    service.updateNotification()
+                }
+            }
         }
 
         fun updateServerName(name: String?) {
@@ -65,6 +74,7 @@ class MonitorNotificationService : Service() {
     }
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var lastUpdate = 0L
     private var notificationManager: NotificationManager? = null
 
     override fun onCreate() {

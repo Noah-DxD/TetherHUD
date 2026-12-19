@@ -115,6 +115,7 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
     val lastError: StateFlow<AppError?> = _lastError.asStateFlow()
 
     val discovery = DiscoveryService(viewModelScope, app)
+    private val lifecycleHandler: BackgroundConnectionHandler
 
     init {
         viewModelScope.launch {
@@ -143,8 +144,7 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
                 }
             }
         }
-        ProcessLifecycleOwner.get().lifecycle.addObserver(
-            BackgroundConnectionHandler(
+        lifecycleHandler = BackgroundConnectionHandler(
                 onForeground = {
                     applyPlan(
                         planConnections(
@@ -158,8 +158,15 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
                 onBackground = {
                     applyPlan(planOnStop(connectedConfigs, settings.value.backgroundConnectAll))
                 },
-            ),
-        )
+            )
+        ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycleHandler)
+    }
+
+    override fun onCleared() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(lifecycleHandler)
+        _controllers.values.forEach { it.dispose() }
+        discovery.stopScan()
+        super.onCleared()
     }
 
     private fun applyPlan(plan: ConnectionPlan) {
@@ -168,7 +175,7 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
             connectedConfigs.remove(id)
         }
         plan.disconnect.forEach { id ->
-            _controllers[id]?.disconnect()
+            if (id in plan.connect) _controllers.remove(id)?.dispose() else _controllers[id]?.disconnect()
             connectedConfigs.remove(id)
         }
         plan.connect.forEach { (id, cfg) ->
@@ -285,7 +292,10 @@ class MonitorViewModel(private val app: Application) : AndroidViewModel(app) {
         )
         viewModelScope.launch {
             settingsStore.upsertServer(usb)
-            _activeServerId.value = usb.id
+            if (_activeServerId.value != usb.id) {
+                _activeServerId.value = usb.id
+                collectFromActiveController()
+            }
         }
     }
 

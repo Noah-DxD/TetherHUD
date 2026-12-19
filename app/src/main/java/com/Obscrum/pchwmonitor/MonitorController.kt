@@ -8,6 +8,7 @@ import com.Obscrum.pchwmonitor.domain.model.SystemStatus
 import com.Obscrum.pchwmonitor.domain.model.WsMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,13 +38,43 @@ class MonitorController(
     private var lastRecordedAt = Long.MIN_VALUE
 
     internal var startJob: Job? = null
+    private var sensorExpiry: Job? = null
+    private var frameExpiry: Job? = null
+    private var sensorTimeout = 0L
+    private var separateFrames = false
+
+    private fun clearSamples() {
+        sensorExpiry?.cancel()
+        frameExpiry?.cancel()
+        _status.value = null
+    }
+
+    private fun awaitSensors() {
+        if (sensorTimeout == 0L) return
+        sensorExpiry?.cancel()
+        sensorExpiry = scope.launch {
+            delay(sensorTimeout)
+            val current = _status.value
+            _status.value = SystemStatus(timestamp = current?.timestamp ?: 0L, available = false, fps = current?.fps)
+            _lastError.value = AppError.DataUnavailable
+        }
+    }
 
     fun start() {
+        if (startJob?.isActive == true) return
         startJob = scope.launch {
+            launch {
+                connection.collect { if (it != ConnectionState.CONNECTED) clearSamples() }
+            }
             client.messages.collect { message ->
                 when (message) {
                     is WsMessage.Status -> {
-                        _status.value = message.status
+                        // A slow status read may complete after a newer frame. With
+                        // protocol v2 only the independent frame stream owns live FPS.
+                        _status.value = if (separateFrames) {
+                            message.status.copy(fps = _status.value?.fps)
+                        } else message.status
+                        awaitSensors()
                         if (message.status.available) {
                             _lastError.value = null
                             val now = message.status.timestamp
@@ -67,13 +98,23 @@ class MonitorController(
                             available = true,
                         )).copy(
                             timestamp = maxOf(current?.timestamp ?: 0L, message.timestampMs),
-                            available = true,
-                            error = null,
                             fps = message.fps,
                         )
-                        _lastError.value = null
+                        if (separateFrames) {
+                            frameExpiry?.cancel()
+                            frameExpiry = scope.launch {
+                                delay(1_100)
+                                _status.value = _status.value?.copy(fps = null)
+                            }
+                        }
                     }
-                    is WsMessage.Welcome -> Unit
+                    is WsMessage.Welcome -> {
+                        clearSamples()
+                        _lastError.value = null
+                        separateFrames = message.info.protocolVersion >= 2
+                        sensorTimeout = (message.info.intervalMs * 3L).coerceIn(3_500L, 120_000L)
+                        awaitSensors()
+                    }
                     is WsMessage.Pong -> Unit
                     is WsMessage.ParseFailure -> _lastError.value = message.error ?: AppError.ServerMessage(message.reason)
                     is WsMessage.CertUntrusted -> _certHash.value = message.certHash
@@ -107,6 +148,7 @@ class MonitorController(
     }
 
     fun disconnect() {
+        clearSamples()
         currentUrl = null
         currentToken = null
         client.disconnect()
@@ -125,7 +167,7 @@ class MonitorController(
                 lower.endsWith(".ts.net") || lower.endsWith(".netbird.cloud")
             ) return true
             // Allow private IPs
-            val parts = host.split('.').mapNotNull { it.toIntOrNull() }
+            val parts = host.split('.').map { it.toIntOrNull() ?: return false }
             if (parts.size != 4 || parts.any { it !in 0..255 }) return false
             val a = parts[0]
             val b = parts[1]

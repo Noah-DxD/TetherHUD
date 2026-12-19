@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <!-- Room history contains personal PC telemetry; do not back it up. -->
-    <exclude domain="file" path="databases/"/>
+    <exclude domain="database" path="."/>
     <!-- Settings hold the server auth token; do not back it up. -->
-    <exclude domain="file" path="settings.preferences_pb"/>
+    <exclude domain="file" path="datastore/"/>
 </full-backup-content>

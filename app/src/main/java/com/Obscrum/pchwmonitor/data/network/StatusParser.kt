@@ -7,6 +7,7 @@ import com.Obscrum.pchwmonitor.domain.model.WelcomeInfo
 import com.Obscrum.pchwmonitor.domain.model.WsMessage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 
@@ -15,23 +16,23 @@ object StatusParser {
 
     fun parse(raw: String): WsMessage {
         return try {
-            val type = json.parseToJsonElement(raw)
-                .jsonObject["type"]?.jsonPrimitive?.contentOrNull
+            val payload = json.parseToJsonElement(raw).jsonObject
+            val type = payload["type"]?.jsonPrimitive?.contentOrNull
             when (type) {
-                "welcome" -> WsMessage.Welcome(json.decodeFromString(WelcomeInfo.serializer(), raw))
+                "welcome" -> WsMessage.Welcome(json.decodeFromJsonElement(WelcomeInfo.serializer(), payload))
                 "status" -> {
-                    val status = json.decodeFromString(SystemStatus.serializer(), raw)
+                    val status = json.decodeFromJsonElement(SystemStatus.serializer(), payload)
                     WsMessage.Status(status.copy(timestamp = status.timestamp * 1000L))
                 }
                 "frame" -> {
-                    val frame = json.decodeFromString(FrameMessage.serializer(), raw)
+                    val frame = json.decodeFromJsonElement(FrameMessage.serializer(), payload)
                     WsMessage.Frame(
                         timestampMs = frame.timestamp * 1000L,
                         fps = frame.fps,
                     )
                 }
                 "pong" -> {
-                    val id = json.parseToJsonElement(raw).jsonObject["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                    val id = payload["id"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
                         ?: return WsMessage.ParseFailure(raw, "pong missing id")
                     WsMessage.Pong(id)
                 }

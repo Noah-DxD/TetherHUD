@@ -32,7 +32,6 @@ class MainActivity : AppCompatActivity() {
             val viewModel = monitorViewModel
             val settings by viewModel.settings.collectAsState()
             val customBackgroundBitmap by viewModel.customBackgroundBitmap.collectAsState()
-            val status by viewModel.activeStatus.collectAsState()
             val connection by viewModel.activeConnection.collectAsState()
             LaunchedEffect(settings.language) {
                 applyLanguage(settings.language)
@@ -40,7 +39,7 @@ class MainActivity : AppCompatActivity() {
             InstrumentWindowEffects(
                 window = window,
                 settings = settings,
-                status = status,
+                status = viewModel.activeStatus,
                 connection = connection,
             )
             PcHWMonitorTheme(
@@ -72,6 +71,9 @@ class MainActivity : AppCompatActivity() {
         if (host !in setOf("127.0.0.1", "localhost", "::1")) return
         val port = intent.getIntExtra(EXTRA_PORT, 8765).takeIf { it in 1..65535 } ?: 8765
         monitorViewModel.applyUsbBootstrap(port, intent.getStringExtra(EXTRA_TOKEN))
+        // Do not restore an old USB credential when Android recreates the activity.
+        intent.removeExtra(EXTRA_TOKEN)
+        intent.removeExtra(EXTRA_USB)
     }
 
     private fun configureImmersiveMode() {

@@ -5,6 +5,9 @@ import com.Obscrum.pchwmonitor.data.network.WebSocketClient
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Test
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -65,9 +68,11 @@ class WebSocketClientTest {
     }
 
     @Test
-    fun `connectionState becomes CONNECTED after successful handshake`() {
+    fun `HTTP upgrade alone is insufficient until server confirms the session`() {
         val srv = ServerSocket(0)
         server = srv
+        val upgraded = CountDownLatch(1)
+        val allowWelcome = CountDownLatch(1)
         Thread {
             try {
                 val s = srv.accept()
@@ -89,6 +94,11 @@ class WebSocketClientTest {
                     "Sec-WebSocket-Accept: $accept\r\n\r\n"
                 s.getOutputStream().write(resp.toByteArray())
                 s.getOutputStream().flush()
+                upgraded.countDown()
+                allowWelcome.await(5, TimeUnit.SECONDS)
+                val welcome = """{"type":"welcome","serverName":"PC","source":"lib","intervalMs":1000}""".toByteArray()
+                s.getOutputStream().write(byteArrayOf(0x81.toByte(), welcome.size.toByte()) + welcome)
+                s.getOutputStream().flush()
                 while (!srv.isClosed) Thread.sleep(200)
                 s.close()
             } catch (_: Exception) {
@@ -99,6 +109,10 @@ class WebSocketClientTest {
         client = c
         c.connect("ws://127.0.0.1:${srv.localPort}/", null)
 
+        assertTrue(upgraded.await(5, TimeUnit.SECONDS))
+        Thread.sleep(150)
+        assertEquals(ConnectionState.CONNECTING, c.connectionState.value)
+        allowWelcome.countDown()
         val deadline = System.currentTimeMillis() + 5000
         while (System.currentTimeMillis() < deadline &&
             c.connectionState.value != ConnectionState.CONNECTED
