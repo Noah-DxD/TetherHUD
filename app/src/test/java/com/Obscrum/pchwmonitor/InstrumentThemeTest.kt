@@ -88,6 +88,12 @@ class InstrumentThemeTest {
         assertEquals(1, bucketedSnapshot.averageMs.size)
         assertEquals(9f, bucketedSnapshot.averageMs[0], 0f)
         assertEquals(24f, bucketedSnapshot.peakMs[0], 0f)
+        bucketed.append(190L, 15f, 20f)
+        bucketed.append(600L, 16f, 17f)
+        val sparse = bucketed.snapshot()
+        assertEquals(11f, sparse.averageMs[0], 0f)
+        assertEquals(4, sparse.averageMs.size)
+        assertEquals(true, sparse.averageMs[1].isNaN())
     }
 
     @Test

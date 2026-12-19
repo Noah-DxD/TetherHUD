@@ -16,12 +16,13 @@ import com.Obscrum.pchwmonitor.data.AppSettings
 import com.Obscrum.pchwmonitor.data.network.ConnectionState
 import com.Obscrum.pchwmonitor.domain.model.SystemStatus
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 fun InstrumentWindowEffects(
     window: Window,
     settings: AppSettings,
-    status: SystemStatus?,
+    status: StateFlow<SystemStatus?>,
     connection: ConnectionState?,
 ) {
     DisposableEffect(settings.keepScreenOn) {
@@ -36,7 +37,6 @@ fun InstrumentWindowEffects(
         }
     }
 
-    val latestStatus by rememberUpdatedState(status)
     val latestConnection by rememberUpdatedState(connection)
     var dimmed by remember { mutableStateOf(false) }
     LaunchedEffect(settings.idleDimEnabled) {
@@ -49,7 +49,7 @@ fun InstrumentWindowEffects(
         }
         while (true) {
             val now = SystemClock.elapsedRealtime()
-            val current = latestStatus
+            val current = status.value
             val signal = current?.fps?.sampleId ?: current?.timestamp
             if (latestConnection == ConnectionState.CONNECTED && signal != null && signal != lastSignal) {
                 lastSignal = signal
@@ -97,7 +97,10 @@ fun InstrumentWindowEffects(
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@LaunchedEffect
         runCatching {
             val target = settings.targetFrameRate.toFloat()
-            val modes = window.windowManager.defaultDisplay.supportedModes
+            val display = window.windowManager.defaultDisplay
+            val modes = display.supportedModes.filter {
+                it.physicalWidth == display.mode.physicalWidth && it.physicalHeight == display.mode.physicalHeight
+            }
             val chosen = modes
                 .filter { it.refreshRate <= target + 1f }
                 .maxByOrNull { it.refreshRate }

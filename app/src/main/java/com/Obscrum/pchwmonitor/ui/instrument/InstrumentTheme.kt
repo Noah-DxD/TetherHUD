@@ -160,7 +160,7 @@ fun burnInShiftDp(elapsedMs: Long): Pair<Float, Float> {
 
 fun formatPercent(value: Float?): String = value?.let { "${it.roundToInt()}%" } ?: "—"
 
-/** Fixed-capacity 10 Hz frame history. Appends never allocate. */
+/** Five time buckets per second, including gaps in delivery. */
 class FrameHistoryRing(val capacity: Int) {
     private val averages = FloatArray(capacity.coerceAtLeast(2))
     private val peaks = FloatArray(capacity.coerceAtLeast(2))
@@ -168,6 +168,7 @@ class FrameHistoryRing(val capacity: Int) {
     private var count = 0
     private var lastSampleId: Long = Long.MIN_VALUE
     private var lastBucket: Long = Long.MIN_VALUE
+    private var bucketCount = 0
 
     val size: Int
         @Synchronized get() = count
@@ -175,18 +176,33 @@ class FrameHistoryRing(val capacity: Int) {
     @Synchronized
     fun append(sampleId: Long?, average: Float?, peak: Float?) {
         if (sampleId != null && sampleId == lastSampleId) return
-        if (average == null || average.isNaN() || average < 0f) return
+        if (average == null || !average.isFinite() || average < 0f) return
         val safeAverage = average.coerceAtMost(250f)
         val safePeak = (peak ?: average).takeIf { it.isFinite() && it >= 0f }?.coerceAtLeast(safeAverage)?.coerceAtMost(500f)
             ?: safeAverage
         val bucket = sampleId?.floorDiv(200L)
         if (bucket != null && bucket == lastBucket && count > 0) {
             val index = (head - 1 + averages.size) % averages.size
-            averages[index] = (averages[index] + safeAverage) * 0.5f
+            bucketCount++
+            averages[index] += (safeAverage - averages[index]) / bucketCount
             peaks[index] = maxOf(peaks[index], safePeak)
             lastSampleId = sampleId
             return
         }
+        if (bucket != null && lastBucket != Long.MIN_VALUE) {
+            val gap = bucket - lastBucket - 1
+            if (gap < 0 || gap >= averages.size) {
+                clear()
+            } else {
+                repeat(gap.toInt()) {
+                    averages[head] = Float.NaN
+                    peaks[head] = 0f
+                    head = (head + 1) % averages.size
+                    if (count < averages.size) count++
+                }
+            }
+        }
+        bucketCount = 1
         averages[head] = safeAverage
         peaks[head] = safePeak
         head = (head + 1) % averages.size

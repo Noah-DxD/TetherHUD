@@ -23,12 +23,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -237,8 +239,15 @@ fun FrameTimeGraph(
     accent: Color,
     modifier: Modifier = Modifier,
 ) {
-    val snapshot = ring.snapshot()
+    val snapshot = remember(ring, fps?.sampleId) {
+        if (fps != null) {
+            ring.append(fps.sampleId, fps.graphFrameMs ?: fps.frameTimeMs, fps.graphPeakMs ?: fps.frameTimePeakMs)
+        }
+        ring.snapshot()
+    }
     val scale = frameGraphScale(snapshot.maxPeakMs)
+    val averagePath = remember { Path() }
+    val peakPath = remember { Path() }
     Box(modifier = modifier) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = size.width
@@ -258,43 +267,36 @@ fun FrameTimeGraph(
             var lastX = 0f
             var lastAvgY = h
             var lastPeakY = h
-            var previousX = 0f
-            var previousAvgY = h
-            var previousPeakY = h
+            averagePath.reset()
+            peakPath.reset()
 
             for (index in snapshot.averageMs.indices) {
                 val averageMs = snapshot.averageMs[index]
+                if (!averageMs.isFinite()) {
+                    hasPrevious = false
+                    continue
+                }
                 val peakMs = snapshot.peakMs[index]
                 val slot = snapshot.startSlot + index
                 val x = slot.toFloat() / (capacity - 1).toFloat() * w
                 val avgY = h - (averageMs / scale).coerceIn(0f, 1f) * h
                 val peakY = h - (peakMs / scale).coerceIn(0f, 1f) * h
                 if (hasPrevious) {
-                    drawLine(
-                        color = accent.copy(alpha = 0.52f),
-                        start = Offset(previousX, previousPeakY),
-                        end = Offset(x, peakY),
-                        strokeWidth = 1.2.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        color = accent,
-                        start = Offset(previousX, previousAvgY),
-                        end = Offset(x, avgY),
-                        strokeWidth = 2.15.dp.toPx(),
-                        cap = StrokeCap.Round,
-                    )
+                    averagePath.lineTo(x, avgY)
+                    peakPath.lineTo(x, peakY)
+                } else {
+                    averagePath.moveTo(x, avgY)
+                    peakPath.moveTo(x, peakY)
                 }
                 hasPrevious = true
-                previousX = x
-                previousAvgY = avgY
-                previousPeakY = peakY
                 lastX = x
                 lastAvgY = avgY
                 lastPeakY = peakY
             }
 
             if (hasPrevious) {
+                drawPath(peakPath, accent.copy(alpha = 0.52f), style = Stroke(1.2.dp.toPx(), cap = StrokeCap.Round))
+                drawPath(averagePath, accent, style = Stroke(2.15.dp.toPx(), cap = StrokeCap.Round))
                 drawCircle(palette.background, 4.2.dp.toPx(), Offset(lastX, lastAvgY))
                 drawCircle(accent, 2.6.dp.toPx(), Offset(lastX, lastAvgY))
                 if (lastPeakY < lastAvgY - 2f) {

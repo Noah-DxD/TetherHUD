@@ -86,10 +86,7 @@ private val items = listOf(
 @Composable
 fun AppNavHost(viewModel: MonitorViewModel, modifier: Modifier = Modifier) {
     val navController = rememberNavController()
-    val status by viewModel.activeStatus.collectAsState()
     val connection by viewModel.activeConnection.collectAsState()
-    val chartWindowSeconds by viewModel.chartWindowSeconds.collectAsState()
-    val dashboardLayout by viewModel.dashboardLayout.collectAsState()
     val windowSize = LocalWindowInfo.current.containerSize
     val landscape = windowSize.width >= windowSize.height
     var navHidden by rememberSaveable { mutableStateOf(false) }
@@ -135,6 +132,8 @@ fun AppNavHost(viewModel: MonitorViewModel, modifier: Modifier = Modifier) {
                 modifier = if (instrumentRoute) Modifier.fillMaxSize() else Modifier.padding(innerPadding),
             ) {
                 composable("dashboard") {
+                    val status by viewModel.activeStatus.collectAsState()
+                    val error by viewModel.lastError.collectAsState()
                     val activeServerId by viewModel.activeServerId.collectAsState()
                     val servers by viewModel.servers.collectAsState()
                     val settings by viewModel.settings.collectAsState()
@@ -142,6 +141,7 @@ fun AppNavHost(viewModel: MonitorViewModel, modifier: Modifier = Modifier) {
                     val activeServer = servers.firstOrNull { it.id == activeServerId }
                     InstrumentDashboardScreen(
                         status = status,
+                        authFailed = error == com.Obscrum.pchwmonitor.data.AppError.TokenRequired,
                         connection = connection,
                         latencyMs = activeLatency,
                         serverConfig = activeServer,

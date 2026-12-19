@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -43,6 +45,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.sp
 import com.Obscrum.pchwmonitor.MonitorViewModel
 import com.Obscrum.pchwmonitor.data.AppSettings
@@ -69,6 +73,7 @@ fun InstrumentDashboardScreen(
     settings: AppSettings,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    authFailed: Boolean = false,
 ) {
     val palette = remember(settings.instrumentThemeId, settings.gpuAccentHex, settings.cpuAccentHex) {
         instrumentPalette(settings.instrumentThemeId, settings.gpuAccentHex, settings.cpuAccentHex)
@@ -77,16 +82,8 @@ fun InstrumentDashboardScreen(
     val liveStatus = if (connected) status else null
     val liveFps = liveStatus?.fps
     val historySeconds = settings.graphHistorySeconds
-    val frameRing = remember(historySeconds) { FrameHistoryRing(historySeconds * 5) }
-
-    LaunchedEffect(liveFps?.sampleId, historySeconds, connected) {
-        if (liveFps != null) {
-            frameRing.append(
-                sampleId = liveFps.sampleId,
-                average = liveFps.graphFrameMs ?: liveFps.frameTimeMs,
-                peak = liveFps.graphPeakMs ?: liveFps.frameTimePeakMs,
-            )
-        }
+    val frameRing = remember(historySeconds, serverConfig?.id, liveFps?.name, liveFps?.streamId) {
+        FrameHistoryRing(historySeconds * 5)
     }
 
     var burnInClock by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
@@ -104,9 +101,17 @@ fun InstrumentDashboardScreen(
         else -> "WI-FI"
     }
 
-    CompositionLocalProvider(LocalTextStyle provides TextStyle.Default) {
+    BoxWithConstraints(modifier.fillMaxSize().background(palette.background).displayCutoutPadding()) {
+        // Scale the instrument grid to the usable viewport. Keep system density
+        // for the rest of the app, including the scrollable settings controls.
+        val density = minOf(constraints.maxWidth / 840f, constraints.maxHeight / 386f)
+        val fontScale = LocalDensity.current.fontScale.coerceIn(0.95f, 1.08f)
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.coerceAtLeast(0.1f), fontScale),
+            LocalTextStyle provides TextStyle.Default,
+        ) {
         Box(
-            modifier = modifier
+            modifier = Modifier
                 .fillMaxSize()
                 .background(palette.background),
         ) {
@@ -136,7 +141,7 @@ fun InstrumentDashboardScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         GpuPanel(
-                            gpu = liveStatus?.gpu,
+                            gpu = liveStatus?.gpu ?: liveStatus?.igpu,
                             fans = liveStatus?.fans,
                             palette = palette,
                             temperatureUnit = settings.temperatureUnit,
@@ -160,7 +165,7 @@ fun InstrumentDashboardScreen(
                     Spacer(modifier = Modifier.height(7.dp))
                     BottomSystemStrip(
                         ram = liveStatus?.ram,
-                        gpu = liveStatus?.gpu,
+                        gpu = liveStatus?.gpu ?: liveStatus?.igpu,
                         status = liveStatus,
                         palette = palette,
                         showStorageNetwork = settings.showStorageNetwork,
@@ -172,6 +177,7 @@ fun InstrumentDashboardScreen(
                     ConnectionOverlay(
                         connection = connection,
                         hasServer = serverConfig != null,
+                        authFailed = authFailed,
                         loopback = loopback,
                         palette = palette,
                         onOpenSettings = onOpenSettings,
@@ -180,6 +186,7 @@ fun InstrumentDashboardScreen(
                 }
             }
             }
+        }
         }
     }
 }
@@ -198,7 +205,7 @@ private fun InstrumentTopBar(
     LaunchedEffect(Unit) {
         while (true) {
             clockNow = System.currentTimeMillis()
-            delay(1_000L)
+            delay(60_000L - clockNow % 60_000L)
         }
     }
     val clock = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }.format(Date(clockNow))
@@ -206,7 +213,7 @@ private fun InstrumentTopBar(
         modifier = Modifier.fillMaxWidth().height(32.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
                     .width(3.dp)
@@ -215,7 +222,7 @@ private fun InstrumentTopBar(
                     .background(palette.gpuAccent),
             )
             Spacer(modifier = Modifier.width(8.dp))
-            Column {
+            Column(modifier = Modifier.widthIn(max = 200.dp)) {
                 Text(
                     text = "TetherHUD",
                     color = palette.textPrimary,
@@ -228,7 +235,7 @@ private fun InstrumentTopBar(
                 Text(
                     text = listOfNotNull(status?.pc?.name, status?.pc?.source?.uppercase())
                         .joinToString("  ·  ")
-                        .ifBlank { "PC INSTRUMENT LINK" },
+                        .ifBlank { if (status?.available == false) "SENSORS UNAVAILABLE" else "PC INSTRUMENT LINK" },
                     color = palette.textSecondary,
                     fontFamily = InstrumentNumericFamily,
                     fontWeight = FontWeight.Medium,
@@ -282,7 +289,7 @@ private fun InstrumentTopBar(
             Box(modifier = Modifier.size(3.dp).clip(RoundedCornerShape(50)).background(palette.textSecondary.copy(alpha = 0.5f)))
             Spacer(modifier = Modifier.width(7.dp))
             Text(
-                text = status?.fps?.name?.uppercase(Locale.US) ?: "NO ACTIVE GAME",
+                text = status?.fps?.name?.uppercase(Locale.US) ?: "NO FRAME DATA",
                 color = if (status?.fps?.name != null) palette.gpuAccent else palette.textSecondary,
                 fontFamily = InstrumentNumericFamily,
                 fontWeight = FontWeight.SemiBold,
@@ -324,7 +331,7 @@ private fun GpuPanel(
 ) {
     val accent = palette.gpuAccent
     val gpuFans = fans?.filter { it.label?.contains("gpu", ignoreCase = true) == true }.orEmpty()
-    val gpuFan = gpuFans.maxByOrNull { it.rpm ?: -1f } ?: fans?.maxByOrNull { it.rpm ?: -1f }
+    val gpuFan = gpuFans.maxByOrNull { it.rpm ?: -1f }
     InstrumentPanel(modifier = modifier, palette = palette, accent = accent, contentPadding = 10.dp) {
         Column(modifier = Modifier.fillMaxSize()) {
             SectionHeader(
@@ -412,7 +419,7 @@ private fun CpuPanel(
                 palette = palette,
             )
             DetailRow(
-                leftLabel = "EFFECTIVE CLOCK",
+                leftLabel = "CORE CLOCK",
                 leftValue = formatDecimal(cpu?.clockMhz, 0),
                 leftUnit = "MHz",
                 rightLabel = "THREADS",
@@ -552,7 +559,7 @@ private fun FpsHeroPanel(
     val accent = palette.gpuAccent
     InstrumentPanel(modifier = modifier, palette = palette, accent = accent, contentPadding = 12.dp) {
         Row(modifier = Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.width(188.dp).fillMaxHeight()) {
+            Column(modifier = Modifier.width(172.dp).fillMaxHeight()) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "CURRENT FPS",
@@ -582,7 +589,8 @@ private fun FpsHeroPanel(
                         color = palette.textPrimary,
                         fontFamily = InstrumentNumericFamily,
                         fontWeight = FontWeight.Bold,
-                        fontSize = 56.sp,
+                        fontSize = if ((fps?.current ?: 0f) >= 1000f) 46.sp else 56.sp,
+                        maxLines = 1,
                         lineHeight = 57.sp,
                         letterSpacing = (-3.2).sp,
                     )
@@ -599,17 +607,17 @@ private fun FpsHeroPanel(
                 Spacer(modifier = Modifier.weight(1f))
                 Text(
                     text = buildString {
-                        append("MIN ${formatDecimal(fps?.min, 0)}  ·  MAX ${formatDecimal(fps?.max, 0)}")
-                        fps?.stutterPct?.let { append("  ·  STUTTER ${formatDecimal(it, 1)}%") }
+                        append("MIN ${formatDecimal(fps?.min, 0)} · MAX ${formatDecimal(fps?.max, 0)}")
+                        fps?.stutterPct?.let { append(" · STUTTER ${formatDecimal(it, 1)}%") }
                     },
                     color = palette.textSecondary,
                     fontFamily = InstrumentNumericFamily,
-                    fontSize = 7.6.sp,
+                    fontSize = 7.sp,
                     maxLines = 1,
                 )
                 fps?.displayedFps?.let { displayed ->
                     Text(
-                        text = "DISPLAY ${formatDecimal(displayed, 0)} FPS · PRESENT ${formatDecimal(fps.current, 0)}",
+                        text = "DISPLAY ${formatDecimal(displayed, 0)} · PRESENT ${formatDecimal(fps.current, 0)} FPS",
                         color = palette.textSecondary.copy(alpha = 0.78f),
                         fontFamily = InstrumentNumericFamily,
                         fontSize = 6.8.sp,
@@ -680,7 +688,7 @@ private fun HeroStat(
             .clip(RoundedCornerShape(10.dp))
             .background(palette.surfaceElevated.copy(alpha = 0.72f))
             .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .padding(horizontal = 6.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(
@@ -692,13 +700,18 @@ private fun HeroStat(
             letterSpacing = 1.05.sp,
             maxLines = 1,
         )
+        val number = formatDecimal(value, decimals)
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
-                text = formatDecimal(value, decimals),
+                text = number,
                 color = if (value == null) palette.textSecondary else valueColor,
                 fontFamily = InstrumentNumericFamily,
                 fontWeight = FontWeight.Bold,
-                fontSize = 18.sp,
+                fontSize = when {
+                    number.length >= 5 -> 12.sp
+                    number.length == 4 -> 15.sp
+                    else -> 18.sp
+                },
                 lineHeight = 19.sp,
                 letterSpacing = (-0.8).sp,
                 maxLines = 1,
@@ -706,6 +719,8 @@ private fun HeroStat(
             Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = unit,
+                maxLines = 1,
+                softWrap = false,
                 color = palette.textSecondary,
                 fontFamily = InstrumentDisplayFamily,
                 fontWeight = FontWeight.SemiBold,
@@ -791,6 +806,7 @@ private fun BottomSystemStrip(
 private fun ConnectionOverlay(
     connection: ConnectionState?,
     hasServer: Boolean,
+    authFailed: Boolean,
     loopback: Boolean,
     palette: InstrumentPalette,
     onOpenSettings: () -> Unit,
@@ -822,6 +838,8 @@ private fun ConnectionOverlay(
             Text(
                 text = when {
                     !hasServer -> "NO TELEMETRY SOURCE"
+                    authFailed -> "ACCESS KEY REJECTED"
+                    connection == ConnectionState.CONNECTED -> "WAITING FOR TELEMETRY"
                     connection == ConnectionState.CONNECTING && loopback -> "NEGOTIATING USB LINK"
                     connection == ConnectionState.CONNECTING -> "CONNECTING TO PC"
                     loopback -> "USB TELEMETRY LINK INTERRUPTED"
@@ -837,8 +855,10 @@ private fun ConnectionOverlay(
             Spacer(modifier = Modifier.height(6.dp))
             Text(
                 text = when {
-                    !hasServer -> "Start the Windows USB telemetry script to send the secure local endpoint to this device."
-                    loopback -> "The reverse tunnel is re-establishing automatically. Frame and sensor readings stay hidden until telemetry resumes."
+                    !hasServer -> "Enable USB debugging, authorize this PC and start TetherHUD on Windows."
+                    authFailed && !loopback -> "Update the access key in link settings."
+                    connection == ConnectionState.CONNECTED -> "Connected to the server. Waiting for the first reading."
+                    loopback -> "Check the USB data cable and debugging prompt. Restart TetherHUD on Windows to refresh the key."
                     else -> "Reconnecting in the background. Live readings will resume as soon as the server answers."
                 },
                 color = palette.textSecondary,
