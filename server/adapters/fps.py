@@ -35,6 +35,8 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
+import psutil
+
 from process_guard import assign_to_cleanup_job
 from schema import FpsInfo
 
@@ -303,7 +305,7 @@ _BACKGROUND = frozenset("""
     obs64.exe obs32.exe wallpaper32.exe wallpaper64.exe rtss.exe
     epicgameslauncher.exe epicwebhelper.exe ubisoftconnect.exe upc.exe
     uplaywebcore.exe chatgpt.exe codex.exe spotify.exe <unknown>
-""".split()) | {"nvidia overlay.exe", "nvidia share.exe", "xbox game bar.exe"}
+""".split()) | {"nvidia overlay.exe", "nvidia share.exe", "xbox game bar.exe", "amd ryzen master.exe"}
 
 
 def _foreground_pid() -> int | None:
@@ -329,6 +331,21 @@ class StreamSelector:
         self.selected = None
         self.challenger = None
         self.challenge_start = 0.0
+        self.parents = {}
+
+    def _render_child(self, pid, foreground, now):
+        # Some emulators and game launchers own the window but a child presents.
+        # Query only active candidates and bound the cache across process churn.
+        parent, expiry = self.parents.get(pid, (None, 0))
+        if now >= expiry:
+            try:
+                parent = psutil.Process(pid).ppid()
+            except (psutil.Error, OSError, ValueError):
+                parent = None
+            if len(self.parents) >= 128:
+                self.parents.clear()
+            self.parents[pid] = parent, now + 2.0
+        return parent == foreground
 
     def add(self, frame: FrameRecord):
         name = frame.application.casefold()
@@ -367,9 +384,15 @@ class StreamSelector:
                 count += 1
                 shown += frame.display_time_ms is not None and not frame.dropped
             if count >= 2:
+                focused = foreground is not None and key[1] == foreground
+                if not focused and foreground and key[1] and not self.target:
+                    focused = self._render_child(key[1], foreground, now)
+                    if not focused and (not self.selected or self.selected[:2] != key[:2]):
+                        # Do not acquire a new unrelated desktop presenter. Keep
+                        # sampling a still-live selection during a focus change.
+                        continue
                 # A displayed chain beats a faster off-screen renderer.
-                scores[key] = (foreground is not None and key[1] == foreground,
-                               shown >= 2, shown, count)
+                scores[key] = (focused, shown >= 2, shown, count)
         if not scores:
             self.selected = self.challenger = None
             return None
@@ -464,10 +487,20 @@ class PresentMonFps:
         return True
 
     def _read(self) -> None:
-        if self._proc is None or self._proc.stdout is None:
+        proc = self._proc
+        if proc is None or proc.stdout is None:
             return
+        try:
+            self._read_rows(proc.stdout)
+        finally:
+            with self._lock:
+                self._entries.clear()
+                self._last_sample_at = None
+            self._stop.set()
+
+    def _read_rows(self, stdout) -> None:
         header = None
-        for raw in self._proc.stdout:
+        for raw in stdout:
             line = raw.lstrip("\ufeff").strip()
             if not line:
                 continue
@@ -483,10 +516,6 @@ class PresentMonFps:
             if record is not None:
                 with self._lock:
                     self._entries.append(record)
-        with self._lock:
-            self._entries.clear()
-            self._last_sample_at = None
-        self._stop.set()
 
     def sample(self) -> FpsInfo | None:
         now = time.monotonic()

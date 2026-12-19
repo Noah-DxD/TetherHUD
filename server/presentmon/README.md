@@ -1,37 +1,13 @@
-# PresentMon binary for FPS monitoring
+# PresentMon capture
 
-The server pipes PresentMon's stdout to compute FPS for a target process. To
-enable FPS, place the official PresentMon binary in this folder as
-`PresentMon64.exe`.
+From the repository root, run `python server/bootstrap_runtime.py --skip-lhm` to install the pinned [PresentMon 2.6.1 x64 console](https://github.com/GameTechDev/PresentMon/releases/tag/v2.6.1). The bootstrap verifies SHA-256. The executable is ignored by Git and bundled by `build_exe.bat`. Keep the [MIT notice](../../licenses/PresentMon.txt) with redistributed builds.
 
-## Download
+With a connected client the server reads PresentMon CSV from stdout. Use `--fps-process game.exe` to restrict the renderer. The server stops its named ETW session after three idle seconds and at graceful shutdown. A forced kill can leave an orphaned session. A subsequent launch on the same telemetry port asks PresentMon to replace it.
 
-Get the official release from the repository:
+If no frame data appears, try this from the repository root in an elevated PowerShell window while a game is rendering.
 
-https://github.com/GameTechDev/PresentMon/releases/latest
+```powershell
+.\server\presentmon\PresentMon64.exe --session_name TetherHUDCheck --process_name game.exe --output_stdout --no_console_stats --timed 15 --terminate_after_timed
+```
 
-Release assets are named like `PresentMon-<version>-x64.exe`. Download the
-64-bit console application, rename it to exactly `PresentMon64.exe`, and save
-it in this folder:
-
-    server/presentmon/PresentMon64.exe
-
-If the binary is missing, the server logs `PresentMon unavailable; FPS
-disabled` and continues running; only the FPS metric is left unset.
-
-## Git
-
-The binary is intentionally NOT committed to git.
-`server/presentmon/PresentMon64.exe` is in the project `.gitignore`.
-`build_exe.bat` bundles it into the PyInstaller one-file build via
-`--add-data "%PRESENTMON%;."`.
-
-On systems without the binary (e.g. Linux, or a frozen build without it) the
-server still starts and reports every other metric normally.
-
-## License verification
-
-PresentMon is distributed under the MIT license. Verify that the release you
-use carries the license you agree with before bundling it:
-
-https://github.com/GameTechDev/PresentMon/blob/main/LICENSE
+Replace `game.exe` with the actual renderer name. Empty output, missing intervals and ETW loss warnings limit what can be measured. A sensor reading alone does not confirm that frame capture is working. See [measurement definitions](../../docs/AUDIT.md#frame-measurement).

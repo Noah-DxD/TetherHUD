@@ -130,6 +130,19 @@ def test_manual_browser_and_expired_display_cadence():
     assert stats.current == 100
 
 
+def test_no_auto_capture_of_background_utility_or_telemetry_window(monkeypatch):
+    selector = StreamSelector(None, 30)
+    monkeypatch.setattr(selector, "_render_child", lambda pid, foreground, now: pid == 88)
+    feed(selector, 10, 42, 30, "AMD Ryzen Master.exe")
+    feed(selector, 10, 44, 60, "unrelated.exe")
+    assert selector.choose(10, 42) is None
+    feed(selector, 10, 88, 30, "emulator-render.exe")
+    assert selector.choose(10, 42)[-1].process_id == 88
+    manual = StreamSelector("AMD Ryzen Master.exe", 30)
+    feed(manual, 10, 42, 30, "AMD Ryzen Master.exe")
+    assert manual.choose(10, 44)[-1].process_id == 42
+
+
 def test_slow_sensor_cannot_block_fast_frames():
     import time
     import json
@@ -206,3 +219,32 @@ def test_hub_decouples_frame_updates_and_stops_sampling_without_clients():
         assert "status" in kinds and kinds.count("frame") >= 2
 
     asyncio.run(run())
+
+
+def test_exited_process_cannot_leave_live_display_or_mix_with_new_pid():
+    frames = [
+        FrameRecord("game.exe", 1.0, 100, 100, 1, False, "a"),
+        FrameRecord("game.exe", 1.1, 100, 100, 1, False, "a"),
+        FrameRecord("game.exe", 1.2, 10, 5, 2, True, "b"),
+        FrameRecord("game.exe", 1.3, 10, 5, 2, True, "b"),
+    ]
+    info = compute_frame_stats(frames, 1.4)
+    assert info.avg == 100
+    assert info.displayedFps is None
+    assert compute_frame_stats(frames, 2.4) is None
+
+
+def test_frame_reader_retries_after_transient_start_failure(monkeypatch):
+    from unittest.mock import Mock
+
+    reader = PresentMonFps("missing")
+    clock = Mock(return_value=100.0)
+    monkeypatch.setattr("adapters.fps.time.monotonic", clock)
+    start = Mock(return_value=False)
+    monkeypatch.setattr(reader, "start", start)
+    for _ in range(10):
+        assert reader.capture() is None
+    assert start.call_count == 1
+    clock.return_value += 11.0
+    assert reader.capture() is None
+    assert start.call_count == 2

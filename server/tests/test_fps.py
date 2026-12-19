@@ -163,7 +163,8 @@ def test_sample_returns_none_after_stop_without_read():
     assert adapter.sample() is None
 
 
-def test_adapter_restorable_after_eof_and_failed_start():
+def test_adapter_restorable_after_eof_and_failed_start(monkeypatch):
+    monkeypatch.setattr("adapters.fps._foreground_pid", lambda: 1234)
     lines = [
         HEADER + "\n",
         "game.exe,1234,0x1,DXGI,16.7,Hardware: Independent Flip,1.000\n",
